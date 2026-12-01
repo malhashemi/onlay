@@ -8,7 +8,7 @@
 
 Anchor Comments and Edits to any block, preview Variants from your coding agent on the live page, and track what needs you in one Inbox.
 
-[**Install the extension**](https://onlay.dev/install) · [**Open web app**](https://app.onlay.dev/app/) · [**Watch the film (0:38)**](https://onlay.dev/#film)
+[**Add to Chrome**](https://chromewebstore.google.com/detail/ifolhmiajgkaecdfghbnkchpeibajnbj) · [**Open web app**](https://app.onlay.dev/app/) · [**Watch the film (0:38)**](https://onlay.dev/#film)
 
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>&nbsp;<a href="https://github.com/malhashemi/onlay/actions/workflows/ci.yml"><img src="https://github.com/malhashemi/onlay/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 
@@ -74,11 +74,9 @@ Everyone starts with a personal space that only they can see. Create shared work
 
 ### 1. Install the extension
 
-Onlay runs in Chrome. It is not in the Chrome Web Store yet, so you install it from a download:
+Onlay runs in Chrome, Edge, Brave, and other Chromium browsers. [Add to Chrome](https://chromewebstore.google.com/detail/ifolhmiajgkaecdfghbnkchpeibajnbj) from the Chrome Web Store, then pin Onlay in your toolbar.
 
-1. Download `onlay-extension.zip` from [onlay.dev/install](https://onlay.dev/install) and unzip it to a folder it can stay in.
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the unzipped folder.
-3. Pin Onlay in your toolbar. When a newer build is out, the toolbar popup shows an update note.
+If you prefer the unpacked build, download `onlay-extension.zip` and follow the Developer mode steps at [onlay.dev/install](https://onlay.dev/install).
 
 ### 2. Sign in
 

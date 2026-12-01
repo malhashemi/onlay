@@ -19,6 +19,14 @@ describe("/install", () => {
     expect(csp).toContain("frame-ancestors 'none'");
     const html = await res.text();
     expect(html).not.toContain("<script");
+    // The store is the main way in; the unpacked download stays for developers, after it.
+    const store = html.indexOf(
+      'href="https://chromewebstore.google.com/detail/ifolhmiajgkaecdfghbnkchpeibajnbj"',
+    );
+    expect(store).toBeGreaterThan(-1);
+    expect(store).toBeLessThan(html.indexOf('href="/download/onlay-extension.zip"'));
+    expect(html).toContain(">Add to Chrome</a>");
+    expect(html).not.toContain("isn't in the Chrome Web Store");
     for (const step of [
       'href="/download/onlay-extension.zip"',
       "chrome://extensions",
@@ -72,6 +80,10 @@ describe("/ (one origin)", () => {
     expect(privacy).toContain("without a further click from you");
     expect(privacy).toContain("<h2>When a page's address is sent</h2>");
     expect(privacy).toContain("On every other site, nothing about the page is sent.");
+    // What following a thread keeps for each person.
+    expect(privacy).toContain(
+      "Following threads: when you last opened a thread, so new replies in followed threads clear from your Inbox, and whether you stopped following it.",
+    );
   });
 
   test("a signed-in browser goes on to the web app; a stale or doubled cookie does not", async () => {

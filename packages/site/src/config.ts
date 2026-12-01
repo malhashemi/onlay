@@ -1,5 +1,6 @@
 // The landing page's switches and addresses. Everything that names a place
 // outside this page (the store, the service, the extension) is here, once.
+import { CHROME_WEB_STORE_URL as STORE_URL } from "@onlay/protocol";
 
 /** The origin this page is served from (the site): its canonical address. */
 export const PAGE_ORIGIN = "https://onlay.dev";
@@ -27,15 +28,15 @@ export function serviceUrl(path: string): string {
   return `${SERVICE_ORIGIN}${path}`;
 }
 
-/** The Chrome Web Store listing. Submitted, not published yet. */
-export const CHROME_WEB_STORE_URL =
-  "https://chromewebstore.google.com/detail/ifolhmiajgkaecdfghbnkchpeibajnbj";
+/** The Chrome Web Store listing (public): the protocol's one address for it. */
+export const CHROME_WEB_STORE_URL: string = STORE_URL;
 
 /**
- * THE store switch. While false the install buttons lead to `/install` and
- * say so; flip it once the listing is live and they lead to the store.
+ * THE store switch. The listing is live: the install buttons lead to the
+ * store, and `/install` stays the way to the unpacked build. Set it false to
+ * send them to `/install` again.
  */
-export const STORE_LISTED: boolean = false;
+export const STORE_LISTED: boolean = true;
 
 /** The page's own paths: served from the site origin, so they stay relative. */
 export const PATHS = {

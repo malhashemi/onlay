@@ -364,3 +364,7 @@ export type InternalCredentialRevokedRequest = z.infer<
  * without it).
  */
 export const PEEK_PARAM = "peek";
+
+/** The extension's public Chrome Web Store listing: the main way to install it. */
+export const CHROME_WEB_STORE_URL =
+  "https://chromewebstore.google.com/detail/ifolhmiajgkaecdfghbnkchpeibajnbj";
