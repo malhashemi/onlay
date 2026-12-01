@@ -541,3 +541,31 @@ describe("the needs-you entry a notice follows", () => {
     expect(needsYouReason(s, "maya", T0 + 10)).toBe("mentioned");
   });
 });
+
+describe("an Edit ready to verify", () => {
+  test("its author is asked to verify even when an agent's reply is the newest message", () => {
+    const r = createInteraction(
+      {
+        id: "e5",
+        kind: "change",
+        url: URL_,
+        expectUrlPrefix: URL_,
+        anchor: { level: "page" },
+        authorId: "maya",
+        change: { intent: "warmer", ownsSource: true },
+        member: true,
+        followFrom: 0,
+      },
+      T0,
+    );
+    if (!r.ok) throw new Error("create");
+    let s = say(r.state, "maya", "progress?", { agent: true });
+    expect(needsActor(s, "maya")).toBe("agent-answered");
+    s = setChangeState(s, "working", T0 + 5).state;
+    s = setChangeState(s, "verifying", T0 + 6).state;
+    expect(needsActor(s, "maya")).toBe("verify");
+    expect(needsYouReason(s, "maya", T0 + 7)).toBe("verify");
+    // A share they have not opened still comes first.
+    expect(needsActor(shareWith(s, "maya"), "maya")).toBe("shared");
+  });
+});

@@ -78,16 +78,16 @@ waiting / recent. **Following**: everyone who took part in a Comment or Edit
 (its starter, anyone mentioned, anyone who wrote in it, a guest a share made a
 participant) follows it, and every new message by someone else (their own
 agent's counts) puts it in their needs-you as `thread-reply` ("new reply"),
-after shared, agent answered and the kind's own reasons (waiting on you, verify,
-mentioned). Only messages since following began in that thread count
+after shared, an Edit's author's verify (once it is verifying), agent answered
+and the kind's own reasons (waiting on you, mentioned). Only messages since following began in that thread count
 (`followFrom`: 0 for a thread made since; for one made before, a one-time
 journaled `int-follow-start` a space writes at wake), except a Comment's
 starter, who heard every reply before too; an Edit's mentions likewise count
 only since then. Their own later message or reaction clears it, and so does seeing
 it: the space keeps a per-person seen mark (`seenUpTo`, a message number) set
 only by that person's by-id read without `?peek=1` from the extension or web
-app, or `POST /interaction/:id/seen {upTo}` (a message of that thread, not
-deleted) while the thread is open on a visible tab (never an `agent`-class
+app, or `POST /interaction/:id/seen {upTo}` (`upTo` required: a message of
+that thread, not deleted) while the thread is open on a visible tab (never an `agent`-class
 caller, never broadcast; every read made while a tab is hidden, and every
 automatic one, peeks). A mention, verify, waiting-on and an agent's
 answer are not cleared by seeing. A thread a person follows stays in their
@@ -103,11 +103,14 @@ by-id read's `following`, their page frames' `notFollowing`, or
 alone: they never wake a `wait`, never move the by-id read's `seq`, and never
 place a row in anyone else's lists (the waiting list counts only reasons
 others may know of: waiting on, verify, an unanswered mention, an agent's
-answer). A deleted person's seen marks and follow choices are removed from
-every space (the `person` control's `deleted`, `int-forget-person`). A
+answer). A person's seen marks and follow choices go from every thread they can no
+longer see (an access control that leaves them none, or less, and the
+`person` control's `deleted`): the snapshot and their `int-seen` and
+`int-follow` journal rows both, so replay agrees; coming back, they follow
+again with nothing seen. A
 **notice** (a `notify` frame and web push, worded by `noticeWords` and
 `arrivalHeadline`, `@onlay/protocol` `arrival.ts`, with an `eventId` naming
-what caused it) goes out exactly when a person's needs-you entry for the
+the journal event that caused it) goes out exactly when a person's needs-you entry for the
 thread appears or changes reason (`needsYouReason`, the Inbox's own rule),
 carrying that reason; never to the writer of a new message.
 Both clients show each reason as an icon named by its words
@@ -807,8 +810,11 @@ every later request, upgrade and control except a repeated purge is
   and the Kept edits list count and switch.
 - **Arrivals are announced once, by the service worker** (`sw/arrivals.ts`),
   each under the account generation and the space's access revision it came
-  with, both checked again right before every hand-off (the card message,
-  `chrome.notifications.create`) and by the tab before it paints: nothing of
+  with (raised by either revocation signal: an `access-changed` frame, or the
+  space's socket closed for revoked access), both checked again right before
+  every hand-off (the card message; `chrome.notifications.create`, after its
+  click target is written, a refused one leaving no target) and by the tab
+  before it paints: nothing of
   one account, or of access since changed, reaches a page or the tray. The
   card is shown only on the active tab of the focused window, top frame only;
   its message carries a deadline (1.5 s) after which the tab paints nothing,

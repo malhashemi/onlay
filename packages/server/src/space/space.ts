@@ -22,6 +22,7 @@ import { routeRequest } from "./routes";
 import {
   buildAttentionFrame,
   cachedPersonOf,
+  canSee,
   controlApplies,
   createRuntime,
   credentialRevokedHere,
@@ -258,6 +259,8 @@ function applyAccess(
       shareChanged(rt, s.id, personId, false);
     }
   }
+  // What they saw and whether they followed go from every thread they no longer see.
+  forgetWhereUnseen(rt, personId, access);
   resync(rt, rescoped);
   // Each socket that now sees less than it did hears so (whatever was on record).
   for (const { socket, sessionId, was } of rescoped) {
@@ -268,12 +271,19 @@ function applyAccess(
   wakeAllWaiters(rt);
 }
 
-/** A deleted person's seen marks and follow choices, journaled away from every thread. */
-function forgetDeleted(rt: Runtime, personId: string): void {
-  const now = rt.clock.now();
+/**
+ * A person's seen marks and follow choices go from every thread they can no
+ * longer see (`access`; null: none, as when they left or were deleted), from
+ * the snapshot and the journal both. Coming back, they follow again like
+ * anyone who took part, with nothing seen.
+ */
+function forgetWhereUnseen(rt: Runtime, personId: string, access: CallerAccess | null): void {
   for (const s of [...rt.interactions.values()]) {
+    if (access !== null && canSee(access, s.id)) continue;
     const next = forgetPerson(s, personId);
-    if (next !== s) commit(rt, { k: "int-forget-person", ts: now, id: s.id, personId }, next);
+    if (next === s) continue;
+    rt.interactionStore.forgetPerson(next, personId);
+    rt.interactions.set(next.id, next);
   }
 }
 
@@ -506,7 +516,7 @@ async function internal(rt: Runtime, req: Request, path: string): Promise<Respon
     if ("person" in b) rt.people.set(b.person);
     else rt.people.remove(personId);
     // Deleted: what they saw and whether they followed each thread go here too.
-    if ("person" in b && b.person.deleted === true) forgetDeleted(rt, personId);
+    if ("person" in b && b.person.deleted === true) forgetWhereUnseen(rt, personId, null);
     directoryChanged(rt);
     return json({ ok: true });
   }

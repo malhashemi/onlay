@@ -3,6 +3,9 @@
 // untagged; Maya writes again) reaches Daniel and Sara, opening it clears it
 // for the person alone, an agent's read never does, and someone who stopped
 // following is not told about the next message.
+
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { InboxResponse } from "@onlay/protocol";
 import { describe, expect, test } from "vitest";
 import { call, devSignIn, seedWorkspace, type Who } from "../support/client";
@@ -90,5 +93,64 @@ describe("following a thread", () => {
       expect(f.notFollowing ?? []).toEqual([]);
     dSock.ws.close();
     sSock.ws.close();
+  });
+
+  test("a member who leaves takes their seen marks and follow choices with them, in the space's own storage", async () => {
+    const maya = await devSignIn(undefined, "Maya");
+    const sara = await devSignIn(undefined, "Sara");
+    const { id: space } = await seedWorkspace([maya], [sara]);
+    const created = await call(
+      maya,
+      "POST",
+      `/s/${space}/interaction`,
+      {
+        kind: "comment",
+        url: PAGE,
+        anchor: { level: "element", selector: "main > h1", snippet: "Pricing" },
+        body: { text: "look" },
+      },
+      "extension",
+    );
+    const id = ((await created.json()) as { interactionId: string }).interactionId;
+    await reply(sara, space, id, { text: "seen it" });
+    await reply(maya, space, id, { text: "more" });
+    await call(sara, "GET", `/s/${space}/interaction/${id}`);
+    await call(sara, "POST", `/s/${space}/interaction/${id}/follow`, { following: false });
+    const rows = async () => {
+      const stub = env.SPACE.get(env.SPACE.idFromName(space));
+      return runInDurableObject(stub, (_instance, state) => {
+        const events = state.storage.sql
+          .exec(
+            "SELECT COUNT(*) AS n FROM events WHERE entity = 'interaction' AND k IN ('int-seen', 'int-follow') AND json_extract(payload, '$.personId') = ?",
+            sara.person.id,
+          )
+          .one().n as number;
+        const json = state.storage.sql.exec("SELECT json FROM interactions WHERE id = ?", id).one()
+          .json as string;
+        return { events, json };
+      });
+    };
+    const before = await rows();
+    expect(before.events).toBe(2);
+    expect(before.json).toContain(sara.person.id);
+    const removed = await call(
+      maya,
+      "DELETE",
+      `/api/workspaces/${space}/members/${sara.person.id}`,
+    );
+    expect(removed.status).toBe(204);
+    // The space hears of it through the outbox, right after the change commits.
+    let after = await rows();
+    for (let i = 0; i < 50 && after.events > 0; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      after = await rows();
+    }
+    expect(after.events).toBe(0);
+    const s = JSON.parse(after.json) as {
+      seenUpTo?: Record<string, number>;
+      unfollowed?: string[];
+    };
+    expect(s.seenUpTo?.[sara.person.id]).toBeUndefined();
+    expect(s.unfollowed ?? []).not.toContain(sara.person.id);
   });
 });

@@ -129,6 +129,8 @@ export function needsActor(s: InteractionState, actorId: string): AttentionRef["
 
 /** What the thread's own state asks of this actor, a share they have not opened aside. */
 function owedReason(s: InteractionState, actorId: string): AttentionRef["because"] | null {
+  // An Edit ready to verify asks its author to verify, whatever an agent last said.
+  if (s.kind === "change" && s.state === "verifying" && s.authorId === actorId) return "verify";
   if (agentAnsweredFor(s, actorId)) return "agent-answered";
   switch (s.kind) {
     case "ask":

@@ -128,7 +128,9 @@ describe("seeing the thread", () => {
     await say(h, ADA, id, "one more");
     await h.request(member(BEA, "agent"), "GET", `/interaction/${id}`);
     expect(await needsYou(h, BEA)).toEqual(["thread-reply"]);
-    const r = await h.request(member(BEA, "agent"), "POST", `/interaction/${id}/seen`, {});
+    const r = await h.request(member(BEA, "agent"), "POST", `/interaction/${id}/seen`, {
+      upTo: "m4",
+    });
     expect(r.status).toBe(403);
     expect(await needsYou(h, BEA)).toEqual(["thread-reply"]);
   });
@@ -517,5 +519,164 @@ describe("review round: an answered Ask names who answered", () => {
         title: "Bea is waiting on you",
       }),
     ]);
+  });
+});
+
+describe("last round: an agent's progress reply never hides ready to verify", () => {
+  test("the Edit's author gets the verify notice and sees verify in their Inbox", async () => {
+    const h = makeHarness();
+    const made = await h.request(member(ADA), "POST", "/interaction", {
+      kind: "change",
+      url: PAGE,
+      anchor: {
+        level: "element",
+        selector: "main > h1",
+        snippet: "Pricing",
+        sourcePointer: "src/Pricing.tsx:4:2",
+      },
+      change: { intent: "warmer", method: "direct" },
+    });
+    expect(made.status).toBe(200);
+    const id = made.body.interactionId as string;
+    const ada = h.connect(member(ADA));
+    await say(h, ADA, id, "on it", { agent: true });
+    const done = await h.request(member(ADA, "agent"), "POST", `/interaction/${id}/state`, {
+      state: "implemented",
+    });
+    expect(done.status).toBe(200);
+    expect(await needsYou(h, ADA)).toEqual(["verify"]);
+    expect(framesOf(ada, "notify").at(-1)).toMatchObject({
+      because: "verify",
+      title: "Your Edit is ready to verify",
+    });
+  });
+});
+
+describe("last round: a seen mark names what was shown", () => {
+  test("/seen without upTo is refused and changes nothing", async () => {
+    const { h, id } = await seed();
+    await say(h, ADA, id, "one more");
+    for (const body of [{}, undefined]) {
+      const r = await h.request(member(BEA), "POST", `/interaction/${id}/seen`, body);
+      expect(r.status).toBe(400);
+    }
+    expect(h.space.runtime.interactions.get(id)?.seenUpTo?.[BEA]).toBeUndefined();
+    expect(await needsYou(h, BEA)).toEqual(["thread-reply"]);
+  });
+});
+
+describe("last round: each notice names what caused it", () => {
+  test("a mention that comes back after a reaction is undone is a notice of its own", async () => {
+    const { h, id } = await seed();
+    const bea = h.connect(member(BEA));
+    const msgId = await say(h, GUS, id, "@Bea again", { tokens: [mention(BEA)] });
+    await h.request(member(BEA), "POST", `/interaction/${id}/react`, {
+      msgId,
+      emoji: "👀",
+      on: true,
+    });
+    await h.request(member(BEA), "POST", `/interaction/${id}/react`, {
+      msgId,
+      emoji: "👀",
+      on: false,
+    });
+    const notices = framesOf(bea, "notify").filter((f) => f.because === "mentioned");
+    expect(notices).toHaveLength(2);
+    expect(notices[0]?.eventId).not.toBe(notices[1]?.eventId);
+  });
+});
+
+describe("last round: a person who leaves a space takes their seen marks and follow choices with them", () => {
+  /** That person's own rows in the journal (what they saw, whether they followed). */
+  const personalRows = (h: ReturnType<typeof makeHarness>, personId: string): number =>
+    (
+      h.db.raw
+        .query(
+          "SELECT COUNT(*) AS n FROM events WHERE entity = 'interaction' AND k IN ('int-seen', 'int-follow') AND json_extract(payload, '$.personId') = ?",
+        )
+        .get(personId) as { n: number }
+    ).n;
+
+  async function marked() {
+    const { h, id } = await seed();
+    await say(h, ADA, id, "one more");
+    await h.request(member(GUS), "GET", `/interaction/${id}`);
+    await h.request(member(GUS), "POST", `/interaction/${id}/follow`, { following: false });
+    expect(personalRows(h, GUS)).toBe(2);
+    return { h, id };
+  }
+
+  test("leaving: the state and the journal rows both go, and replay agrees", async () => {
+    const { h, id } = await marked();
+    await h.internal("POST", "/internal/access-changed", { personId: GUS, access: null }, 1);
+    const s = h.space.runtime.interactions.get(id);
+    expect(s?.seenUpTo?.[GUS]).toBeUndefined();
+    expect(s?.unfollowed ?? []).not.toContain(GUS);
+    expect(personalRows(h, GUS)).toBe(0);
+    // Nothing records who was forgotten.
+    const forgetRows = h.db.raw
+      .query("SELECT COUNT(*) AS n FROM events WHERE k = 'int-forget-person'")
+      .get() as { n: number };
+    expect(forgetRows.n).toBe(0);
+    const replayed = h.space.runtime.interactionStore.replayFromEvents(id);
+    expect(replayed?.seenUpTo).toEqual(s?.seenUpTo);
+    expect(replayed?.unfollowed).toEqual(s?.unfollowed);
+    // After a wake, the stored snapshot says the same.
+    h.evict();
+    const woke = h.space.runtime.interactions.get(id);
+    expect(woke?.seenUpTo?.[GUS]).toBeUndefined();
+    expect(woke?.unfollowed ?? []).not.toContain(GUS);
+  });
+
+  test("a guest whose scope shrinks is forgotten only where they no longer see", async () => {
+    const { h, id } = await seed();
+    const other = await h.request(member(ADA), "POST", "/interaction", {
+      kind: "comment",
+      url: PAGE,
+      anchor: { level: "element", selector: "main > p", snippet: "x" },
+      body: { text: "second" },
+    });
+    const otherId = other.body.interactionId as string;
+    const GUEST = "p_gueguegueguegueguegu";
+    await h.internal(
+      "POST",
+      "/internal/access-changed",
+      { personId: GUEST, access: { kind: "guest", interactionIds: [id, otherId] } },
+      1,
+    );
+    const g = { ...guest(GUEST, [id, otherId], "full"), accessEpoch: 1 };
+    await h.request(g, "GET", `/interaction/${id}`);
+    await h.request(g, "GET", `/interaction/${otherId}`);
+    await h.request(g, "POST", `/interaction/${otherId}/follow`, { following: false });
+    await h.internal(
+      "POST",
+      "/internal/access-changed",
+      { personId: GUEST, access: { kind: "guest", interactionIds: [id] } },
+      2,
+    );
+    expect(h.space.runtime.interactions.get(id)?.seenUpTo?.[GUEST]).toBeDefined();
+    const gone = h.space.runtime.interactions.get(otherId);
+    expect(gone?.seenUpTo?.[GUEST]).toBeUndefined();
+    expect(gone?.unfollowed ?? []).not.toContain(GUEST);
+    expect(h.space.runtime.interactionStore.replayFromEvents(otherId)?.unfollowed).toEqual(
+      gone?.unfollowed,
+    );
+  });
+
+  test("deletion: the journal rows go too", async () => {
+    const { h, id } = await marked();
+    await h.internal("POST", "/internal/person", {
+      person: {
+        id: GUS,
+        name: "Deleted person",
+        initials: "?",
+        tint: "#666",
+        member: false,
+        guest: false,
+        deleted: true,
+      },
+    });
+    expect(personalRows(h, GUS)).toBe(0);
+    expect(h.space.runtime.interactions.get(id)?.seenUpTo?.[GUS]).toBeUndefined();
   });
 });

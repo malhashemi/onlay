@@ -1024,7 +1024,7 @@ export interface NoticeWords {
   fromActorId: string;
   msgId?: string;
   agent?: true;
-  /** What caused it, stable across repeats: the extension announces each once. */
+  /** What caused it (its journal event), stable across repeats: the extension announces each once. */
   eventId: string;
 }
 
@@ -1063,7 +1063,9 @@ export function noticeWords(
     fromActorId,
     ...(msg ? { msgId: msg.msgId } : {}),
     ...(msg?.agent ? { agent: true as const } : {}),
-    eventId: `${because}@${s.msgSeq}:${s.state}`,
+    // The journal event that caused it (the thread's newest when the notice is
+    // made): the same notice delivered again keeps it, a new one never shares it.
+    eventId: `${because}#${rt.journal.lastSeq("interaction", s.id)}`,
   };
 }
 

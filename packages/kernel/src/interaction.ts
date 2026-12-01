@@ -495,7 +495,11 @@ export function startFollowing(s: InteractionState, upTo: number): InteractionSt
   return { ...s, followFrom: upTo };
 }
 
-/** A deleted person: what they saw and whether they followed go with them. */
+/**
+ * A person who can no longer see the thread (left, deleted): what they saw
+ * and whether they followed go with them (the space removes their own events
+ * too, so replay agrees).
+ */
 export function forgetPerson(s: InteractionState, personId: string): InteractionState {
   const seen = s.seenUpTo !== undefined && personId in s.seenUpTo;
   const off = (s.unfollowed ?? []).includes(personId);
@@ -1388,8 +1392,7 @@ export type InteractionJournalEntry =
   | { k: "int-follow"; ts: number; id: string; personId: string; following: boolean }
   /** Following began in a thread made before it (`startFollowing`). */
   | { k: "int-follow-start"; ts: number; id: string; upTo: number }
-  /** A deleted person's seen mark and follow choice went (`forgetPerson`). */
-  | { k: "int-forget-person"; ts: number; id: string; personId: string }
+
   /** `requestedBy`: who the pick's agent work is for when not the picker (a guest's pick). */
   | { k: "int-pick"; ts: number; id: string; actorId: string; requestedBy?: string }
   /**
@@ -1437,7 +1440,6 @@ const INT_KINDS = new Set([
   "int-seen",
   "int-follow",
   "int-follow-start",
-  "int-forget-person",
   "int-agent-request",
   "int-agent-take",
   "int-agent-release",
@@ -1493,9 +1495,6 @@ export function replayInteractions(
         break;
       case "int-follow-start":
         out.set(e.id, startFollowing(prev, e.upTo));
-        break;
-      case "int-forget-person":
-        out.set(e.id, forgetPerson(prev, e.personId));
         break;
       case "int-msg-edit":
         out.set(

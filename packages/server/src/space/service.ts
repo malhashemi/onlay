@@ -610,7 +610,7 @@ export function seenOp(
   rt: Runtime,
   caller0: Caller,
   id: string,
-  upTo?: string,
+  upTo: string,
   startedAt?: number,
 ): Outcome<{ state: InteractionState }> {
   if (caller0.class === "agent") return forbidden("agent");
@@ -618,15 +618,9 @@ export function seenOp(
   if ("ok" in caller) return caller;
   const g = visible(rt, caller, id);
   if (!g.ok) return g;
-  const target = upTo === undefined ? undefined : g.s.thread.find((m) => m.msgId === upTo);
-  if (upTo !== undefined && (!target || target.deleted))
-    return refuse("not_found", "unknown-message", "No such message.");
-  const state = markSeenBy(
-    rt,
-    caller.personId,
-    g.s,
-    target === undefined ? undefined : msgNumber(target),
-  );
+  const target = g.s.thread.find((m) => m.msgId === upTo);
+  if (!target || target.deleted) return refuse("not_found", "unknown-message", "No such message.");
+  const state = markSeenBy(rt, caller.personId, g.s, msgNumber(target));
   return { ok: true, state };
 }
 

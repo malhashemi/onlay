@@ -258,7 +258,6 @@ const PERSONAL_EVENTS: ReadonlySet<string> = new Set([
   "int-share-seen",
   "int-seen",
   "int-follow",
-  "int-forget-person",
   // The space's own bookkeeping, which no reader acts on.
   "int-follow-start",
 ]);
@@ -551,9 +550,9 @@ const ReactBody = z.object({
   emoji: z.string().check(z.minLength(1), z.maxLength(LIMITS.MAX_EMOJI)),
   on: z.optional(z.boolean()),
 });
-/** The newest message the reader's open thread shows (`m<N>`); absent = all of it. */
+/** The newest message the reader's open thread shows (`m<N>`): always named. */
 const SeenBody = z.object({
-  upTo: z.optional(z.string().check(z.regex(/^m[1-9][0-9]{0,8}$/))),
+  upTo: z.string().check(z.regex(/^m[1-9][0-9]{0,8}$/)),
 });
 const FollowBody = z.object({ following: z.boolean() });
 const AnswerBody = z.object({
@@ -767,7 +766,7 @@ const routes: Route[] = [
       POST: async (rt, caller, req, [id = ""]) => {
         // Checked again once the body is read: as the caller stands then.
         const startedAt = rt.clock.now();
-        const b = await optionalBody(req, SeenBody, BODY.small);
+        const b = await parseBody(req, SeenBody, BODY.small);
         if (b instanceof Response) return b;
         return ok(seenOp(rt, caller, id, b.upTo, startedAt), () => ({ interactionId: id }));
       },

@@ -18,6 +18,13 @@ export interface InteractionStore {
   /** Journals the entry with its resulting snapshot; returns the event's sequence number. */
   append(entry: InteractionJournalEntry, state: InteractionState): number;
   replayFromEvents(interactionId: string): InteractionState | undefined;
+  /**
+   * A person's seen marks and follow choices go from one interaction: their
+   * `int-seen` and `int-follow` events are removed and the snapshot becomes
+   * `state` (which must be what the remaining journal replays to), in one
+   * transaction. Nothing records who was forgotten.
+   */
+  forgetPerson(state: InteractionState, personId: string): void;
 }
 
 const SAFE_ID = /^[0-9a-f-]{1,64}$/i;
@@ -42,22 +49,20 @@ export function makeInteractionStore(db: Db, journal: Journal): InteractionStore
           entry.ts,
           encodeInteractionEntry(entry),
         );
-        db.run(
-          "INSERT INTO interactions (id, kind, url, state, author_id, created_at, resolved_at, json) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
-            "ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, url = excluded.url, " +
-            "state = excluded.state, author_id = excluded.author_id, " +
-            "resolved_at = excluded.resolved_at, json = excluded.json",
-          state.id,
-          state.kind,
-          state.url,
-          state.state,
-          state.authorId,
-          state.createdAt,
-          state.resolvedAt ?? null,
-          JSON.stringify(state),
-        );
+        writeSnapshot(state);
         return seq;
+      });
+    },
+    forgetPerson(state, personId) {
+      if (!SAFE_ID.test(state.id)) return;
+      db.transaction(() => {
+        db.run(
+          "DELETE FROM events WHERE entity = 'interaction' AND entity_id = ? " +
+            "AND k IN ('int-seen', 'int-follow') AND json_extract(payload, '$.personId') = ?",
+          state.id,
+          personId,
+        );
+        writeSnapshot(state);
       });
     },
     replayFromEvents(interactionId) {
@@ -67,4 +72,22 @@ export function makeInteractionStore(db: Db, journal: Journal): InteractionStore
       ).get(interactionId);
     },
   };
+
+  function writeSnapshot(state: InteractionState): void {
+    db.run(
+      "INSERT INTO interactions (id, kind, url, state, author_id, created_at, resolved_at, json) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, url = excluded.url, " +
+        "state = excluded.state, author_id = excluded.author_id, " +
+        "resolved_at = excluded.resolved_at, json = excluded.json",
+      state.id,
+      state.kind,
+      state.url,
+      state.state,
+      state.authorId,
+      state.createdAt,
+      state.resolvedAt ?? null,
+      JSON.stringify(state),
+    );
+  }
 }
