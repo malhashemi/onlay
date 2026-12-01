@@ -221,7 +221,8 @@ export function compareCard(
   /* ── data loading (F24: both reads, one truth) ── */
 
   async function load(): Promise<boolean> {
-    const res = await api.interaction(ctx.client, spaceId, id);
+    // Variants, not the thread's messages: never the person seeing the thread.
+    const res = await api.interaction(ctx.client, spaceId, id, { peek: true });
     if (gone) return true; // disposed/superseded mid-flight — never rebuild
     if (!res.ok) {
       // SEMANTIC gone only (codex-f33-2): a collapsed-404 means this will never
@@ -288,7 +289,8 @@ export function compareCard(
       });
       return pending;
     }
-    const res = await api.interaction(ctx.client, spaceId, id);
+    // Variants, not the thread's messages: never the person seeing the thread.
+    const res = await api.interaction(ctx.client, spaceId, id, { peek: true });
     if (gone) return true;
     if (!res.ok || res.fromCache) return false;
     const s = res.data.interaction;

@@ -143,6 +143,15 @@ function mount(
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
+/** Waits until `ok` holds (a screen's reads landed), not a fixed time that a loaded machine outruns. */
+async function settleUntil(ok: () => boolean, ms = 2_000): Promise<void> {
+  const start = Date.now();
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error("timed out waiting for the screen");
+    await settle();
+  }
+}
+
 function buttons(node: HTMLElement): string[] {
   return [...node.querySelectorAll("button")].map((b) => (b.textContent ?? "").trim());
 }
@@ -181,7 +190,7 @@ describe("thread", () => {
 
   test("a member gets Resolve, Share and Copy for agent; agent marks show", async () => {
     const { screen } = mount(meWith("member"), threadServer(), (ctx) => threadScreen(ctx, S, IID));
-    await settle();
+    await settleUntil(() => buttons(screen.node).includes("Copy link"));
     const labels = buttons(screen.node);
     expect(labels).toContain("Resolve");
     expect(labels).toContain("Copy for agent");
@@ -459,6 +468,25 @@ describe("thread: shares and kept looks", () => {
       return [404, { error: { code: "not_found", message: "Not found." } }];
     };
   }
+
+  test("the Compare card reads the Edit as a peek: only opening the thread is seeing it", async () => {
+    const respond = editServer(false);
+    const { screen, calls } = mount(
+      meWith("member"),
+      (method, path, body) => respond(method, path.replace("?peek=1", ""), body),
+      (ctx) => threadScreen(ctx, S, IID),
+    );
+    await settle();
+    await settle();
+    await screen.refresh?.();
+    const reads = calls.filter((c) => c.startsWith(`GET /s/${S}/interaction/${IID}`));
+    // The thread's own reads (it is open and visible) are plain; every Compare read peeks.
+    const plain = reads.filter((c) => !c.endsWith("?peek=1"));
+    const peeks = reads.filter((c) => c.endsWith("?peek=1"));
+    expect(peeks.length).toBeGreaterThan(0);
+    expect(plain.length).toBe(2);
+    screen.dispose?.();
+  });
 
   test("a pick whose Edit moved on is shown as history, not as Kept", async () => {
     const { screen } = mount(meWith("member"), editServer(false), (ctx) =>
