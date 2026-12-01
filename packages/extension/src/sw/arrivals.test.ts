@@ -7,9 +7,12 @@ import {
   type Arrival,
   CARD_THREADS,
   type CardPayload,
+  createAccessRevs,
   createAnnouncer,
+  dispatchNotification,
   GATHER_MS,
   GROUPED_NOTIFICATION_ID,
+  type NotifyPorts,
   notificationFor,
 } from "./arrivals";
 
@@ -229,5 +232,99 @@ describe("the system notification", () => {
     expect(n?.title).toBe("2 items need you in Onlay");
     expect(n?.message).toBe("Open your Inbox to see what's new.");
     expect(n?.target).toEqual({ inbox: true });
+  });
+});
+
+describe("the system notification's hand-off", () => {
+  const where = { multiSpace: false, spaceName: () => "Acme" };
+  function ports(over: Partial<NotifyPorts> = {}) {
+    const stored = new Map<string, unknown>();
+    const created: string[] = [];
+    let revs: Record<string, number> = {};
+    const p: NotifyPorts = {
+      generation: () => 1,
+      revs: async () => revs,
+      storeTarget: async (key, value) => {
+        stored.set(key, value);
+      },
+      dropTarget: async (key) => {
+        stored.delete(key);
+      },
+      create: async (id) => {
+        created.push(id);
+      },
+      ...over,
+    };
+    return {
+      p,
+      stored,
+      created,
+      setRevs: (r: Record<string, number>) => {
+        revs = r;
+      },
+    };
+  }
+
+  test("shown, with its click target kept for the account", async () => {
+    const r = ports();
+    expect(await dispatchNotification([arrival(1)], 1, where, r.p)).toBe(true);
+    expect(r.created).toHaveLength(1);
+    expect([...r.stored.values()][0]).toMatchObject({ generation: 1 });
+  });
+
+  test("access revoked while the click target was written: not shown, no target left behind", async () => {
+    let r: ReturnType<typeof ports> | null = null;
+    r = ports({
+      storeTarget: async (key, value) => {
+        r?.stored.set(key, value);
+        r?.setRevs({ s_aaaaaaaaaaaaaaaaaaaa: 1 });
+      },
+    });
+    expect(await dispatchNotification([arrival(1)], 1, where, r.p)).toBe(false);
+    expect(r.created).toEqual([]);
+    expect(r.stored.size).toBe(0);
+  });
+
+  test("the account changing while the click target was written: not shown, no target left behind", async () => {
+    let generation = 1;
+    let r: ReturnType<typeof ports> | null = null;
+    r = ports({
+      generation: () => generation,
+      storeTarget: async (key, value) => {
+        r?.stored.set(key, value);
+        generation = 2;
+      },
+    });
+    expect(await dispatchNotification([arrival(1)], 1, where, r.p)).toBe(false);
+    expect(r.created).toEqual([]);
+    expect(r.stored.size).toBe(0);
+  });
+
+  test("a notification the system refuses leaves no target behind", async () => {
+    const r = ports({
+      create: async () => {
+        throw new Error("refused");
+      },
+    });
+    expect(await dispatchNotification([arrival(1)], 1, where, r.p)).toBe(false);
+    expect(r.stored.size).toBe(0);
+  });
+});
+
+describe("a space's access revision", () => {
+  test("a revocation moves it, so what was queued for that space goes nowhere", async () => {
+    let saved: Record<string, number> = {};
+    const revs = createAccessRevs({
+      get: async () => saved,
+      set: async (r) => {
+        saved = r;
+      },
+    });
+    expect(await revs.bump("s_aaaaaaaaaaaaaaaaaaaa")).toBe(1);
+    expect(await revs.bump("s_aaaaaaaaaaaaaaaaaaaa")).toBe(2);
+    expect(await revs.all()).toEqual({ s_aaaaaaaaaaaaaaaaaaaa: 2 });
+    // Two at once never lose one.
+    await Promise.all([revs.bump("b"), revs.bump("b")]);
+    expect((await revs.all()).b).toBe(2);
   });
 });

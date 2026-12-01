@@ -258,3 +258,75 @@ function pageOf(url: string | undefined): string {
     return "";
   }
 }
+
+/** What the system notification's hand-off needs (sw.ts binds chrome). */
+export interface NotifyPorts {
+  /** The signed-in account's generation now. */
+  generation(): number;
+  /** Each space's access revision now. */
+  revs(): Promise<Record<string, number>>;
+  /** Keep where the notification's click goes. */
+  storeTarget(key: string, value: Record<string, unknown>): Promise<void>;
+  dropTarget(key: string): Promise<void>;
+  /** Show it; throws when the system refuses. */
+  create(id: string, n: NonNullable<ReturnType<typeof notificationFor>>): Promise<void>;
+}
+
+/**
+ * One system notification for the arrivals still of this account and of a
+ * space whose access is as it was; true once shown. The account and every
+ * space's revision are compared again after its click target is written,
+ * right before it is shown; refused there, or by the system, it leaves no
+ * target behind.
+ */
+export async function dispatchNotification(
+  items: readonly Arrival[],
+  generation: number,
+  where: { multiSpace: boolean; spaceName(spaceId: string): string },
+  ports: NotifyPorts,
+): Promise<boolean> {
+  if (ports.generation() !== generation) return false;
+  const before = await ports.revs();
+  const kept = items.filter((a) => (before[a.spaceId] ?? 0) === a.rev);
+  const n = notificationFor(kept, where);
+  if (!n || ports.generation() !== generation) return false;
+  await ports.storeTarget(n.id, { ...n.target, generation });
+  const now = await ports.revs();
+  if (ports.generation() !== generation || kept.some((a) => (now[a.spaceId] ?? 0) !== a.rev)) {
+    await ports.dropTarget(n.id);
+    return false;
+  }
+  try {
+    await ports.create(n.id, n);
+    return true;
+  } catch {
+    await ports.dropTarget(n.id);
+    return false;
+  }
+}
+
+/**
+ * Each space's access revision, raised by either revocation signal (an
+ * `access-changed` frame, or the space's socket closed for revoked access):
+ * whatever was queued for that space no longer matches it. Raises are
+ * serialised, so two at once never lose one.
+ */
+export function createAccessRevs(store: {
+  get(): Promise<Record<string, number>>;
+  set(revs: Record<string, number>): Promise<void>;
+}): { all(): Promise<Record<string, number>>; bump(spaceId: string): Promise<number> } {
+  let chain: Promise<unknown> = Promise.resolve();
+  return {
+    all: () => store.get(),
+    bump(spaceId) {
+      const next = chain.then(async () => {
+        const revs = await store.get();
+        const rev = (revs[spaceId] ?? 0) + 1;
+        await store.set({ ...revs, [spaceId]: rev });
+        return rev;
+      });
+      chain = next.catch(() => {});
+      return next;
+    },
+  };
+}

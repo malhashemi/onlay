@@ -22,7 +22,13 @@ import {
 import { highlightRuns } from "@onlay/render/highlight";
 import { scanFlat } from "./overlay/capture/flat";
 import { createAccountApi, type Pin } from "./sw/account";
-import { ANNOUNCED_KEY, type Arrival, createAnnouncer, notificationFor } from "./sw/arrivals";
+import {
+  ANNOUNCED_KEY,
+  type Arrival,
+  createAccessRevs,
+  createAnnouncer,
+  dispatchNotification,
+} from "./sw/arrivals";
 import { attentionAnswer, INBOX_KEY, INBOX_OWNER_KEY, inboxOwner, keptLists } from "./sw/attention";
 import { createSignInFlow, type PendingSignIn } from "./sw/auth";
 import { createDraftStore, DRAFTS_KEY } from "./sw/drafts";
@@ -652,6 +658,8 @@ const sockets = createSpaceSockets({
   upgradeRequired: () => void markUpgradeRequired(origin),
   accessRevoked: (spaceId) => {
     log(`space ${spaceId}: access revoked`);
+    // A revocation too: whatever was queued for this space no longer matches it.
+    void revisions.bump(spaceId);
     spaces = spaces.filter((s) => s.id !== spaceId);
     void chrome.storage.local.set({ spaces }).then(() => pruneSpaceState());
     broadcastToTabs({ type: "space-dropped", spaceId });
@@ -754,13 +762,7 @@ async function handleFrame(
       // and drops what the fresh snapshots no longer carry. Each change gets
       // the space's next access revision, which every frame learns at once,
       // so the top frame can tell a child's snapshot taken before it (3-F5).
-      const got = (await chrome.storage.session.get("accessRevs")) as {
-        accessRevs?: Record<string, number>;
-      };
-      const rev = (got.accessRevs?.[spaceId] ?? 0) + 1;
-      await chrome.storage.session.set({
-        accessRevs: { ...(got.accessRevs ?? {}), [spaceId]: rev },
-      });
+      const rev = await revisions.bump(spaceId);
       pictures.clear();
       broadcastToTabs({ type: "access-changed", spaceId, rev });
       scheduleInboxRefresh();
@@ -888,13 +890,20 @@ const ARRIVAL_ANSWER_MS = 1500;
 /** How much longer the worker waits for an answer the tab sent in time. */
 const ARRIVAL_GRACE_MS = 400;
 
-/** Each space's access revision (raised by every `access-changed`). */
-async function accessRevs(): Promise<Record<string, number>> {
-  const got = (await chrome.storage.session.get("accessRevs")) as {
-    accessRevs?: Record<string, number>;
-  };
-  return got.accessRevs ?? {};
-}
+/**
+ * Each space's access revision, raised by either revocation signal (an
+ * `access-changed` frame, or the space's socket closed for revoked access).
+ */
+const revisions = createAccessRevs({
+  get: async () => {
+    const got = (await chrome.storage.session.get("accessRevs")) as {
+      accessRevs?: Record<string, number>;
+    };
+    return got.accessRevs ?? {};
+  },
+  set: (accessRevs) => chrome.storage.session.set({ accessRevs }),
+});
+const accessRevs = (): Promise<Record<string, number>> => revisions.all();
 
 const announcer = createAnnouncer({
   // The announced keys are kept with the account generation they were written under.
@@ -917,10 +926,16 @@ const announcer = createAnnouncer({
     if (tab.url !== undefined && !/^https?:/i.test(tab.url)) return null;
     return { tabId: tab.id };
   },
-  askTab: (tabId, payload) =>
-    new Promise((resolve) => {
-      // Checked right before the message leaves: another account's never does.
-      if (accountGen.current() !== payload.generation) return resolve(null);
+  askTab: async (tabId, payload) => {
+    // Checked right before the message leaves: another account's, or a space's
+    // whose access changed since, never does.
+    const now = await accessRevs();
+    if (
+      accountGen.current() !== payload.generation ||
+      Object.entries(payload.revs).some(([spaceId, rev]) => (now[spaceId] ?? 0) !== rev)
+    )
+      return null;
+    return new Promise((resolve) => {
       // The tab paints nothing after the deadline; the worker waits a little
       // longer for an answer sent in time, so a card and the fallback never both show.
       const deadline = Date.now() + ARRIVAL_ANSWER_MS;
@@ -937,7 +952,8 @@ const announcer = createAnnouncer({
             resolve(null); // no content script there (a browser page, the store)
           },
         );
-    }),
+    });
+  },
   notify: (items, generation) => notifyArrivals(items, generation),
   generation: () => accountGen.current(),
   revs: accessRevs,
@@ -959,27 +975,35 @@ const NOTIF_PREFIX = "notif:";
  * checked again right before it is shown.
  */
 async function notifyArrivals(items: Arrival[], generation: number): Promise<boolean> {
-  const n = notificationFor(items, {
-    multiSpace: spaces.length > 1,
-    spaceName: (id) => spaces.find((s) => s.id === id)?.name ?? "",
-  });
-  if (!n || accountGen.current() !== generation) return false;
-  await chrome.storage.session.set({ [`${NOTIF_PREFIX}${n.id}`]: { ...n.target, generation } });
-  if (accountGen.current() !== generation) return false;
-  try {
-    await chrome.notifications.create(n.id, {
-      type: "basic",
-      iconUrl: chrome.runtime.getURL("icon128.png"),
-      title: n.title,
-      message: n.message,
-      ...(n.contextMessage ? { contextMessage: n.contextMessage } : {}),
-      priority: notificationPriority(n.stakes),
-    });
-    return true;
-  } catch (err) {
-    log("notification failed:", err instanceof Error ? err.message : err);
-    return false;
-  }
+  return dispatchNotification(
+    items,
+    generation,
+    {
+      multiSpace: spaces.length > 1,
+      spaceName: (id) => spaces.find((s) => s.id === id)?.name ?? "",
+    },
+    {
+      generation: () => accountGen.current(),
+      revs: accessRevs,
+      storeTarget: (key, value) => chrome.storage.session.set({ [`${NOTIF_PREFIX}${key}`]: value }),
+      dropTarget: (key) => chrome.storage.session.remove(`${NOTIF_PREFIX}${key}`),
+      create: async (id, n) => {
+        try {
+          await chrome.notifications.create(id, {
+            type: "basic",
+            iconUrl: chrome.runtime.getURL("icon128.png"),
+            title: n.title,
+            message: n.message,
+            ...(n.contextMessage ? { contextMessage: n.contextMessage } : {}),
+            priority: notificationPriority(n.stakes),
+          });
+        } catch (err) {
+          log("notification failed:", err instanceof Error ? err.message : err);
+          throw err;
+        }
+      },
+    },
+  );
 }
 
 /** Another account's notifications come down with it, and their click targets go. */
