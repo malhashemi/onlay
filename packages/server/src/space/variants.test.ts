@@ -838,8 +838,12 @@ describe("the Ready to verify notification is a preview", () => {
     const agent = member(ADA, "agent");
     await h.request(agent, "POST", `/interaction/${editId}/state`, { state: "implemented" });
     const told = framesOf(s, "notify").at(-1);
-    expect(told).toMatchObject({ interactionId: editId, body: "Ready to verify" });
-    expect(told.title).toBe("a { color: teal }\nmake it calmer");
+    expect(told).toMatchObject({
+      interactionId: editId,
+      title: "Your Edit is ready to verify",
+      because: "verify",
+    });
+    expect(told.body).toBe("a { color: teal }\nmake it calmer");
     // What the agent reads stays as written.
     expect(h.space.runtime.interactions.get(editId)?.change?.intent).toContain("```css");
   });

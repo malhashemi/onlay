@@ -3,9 +3,11 @@ import {
   canSeeInteraction,
   computeAttention,
   effectiveAgentWork,
+  follows,
   type InteractionState,
   isLive,
   keptProgramOf,
+  type needsActor,
   type VariantSetState,
 } from "@onlay/kernel";
 import {
@@ -13,6 +15,7 @@ import {
   type Anchor,
   type AttentionFrame,
   type AttentionRow,
+  arrivalHeadline,
   type Caller,
   type CallerAccess,
   type CaptureManifest,
@@ -922,7 +925,7 @@ export function fanOut(rt: Runtime, prev: InteractionState | undefined, next: In
           frame = buildInteractionsState(rt, u, access);
           states.set(k, frame);
         }
-        sendFrame(socket, frame);
+        sendFrame(socket, personalState(rt, frame, a.caller.personId));
       }
       if (!originsChanged.has(key)) {
         const before = originsFor(rt, access, { id: next.id, state: prev });
@@ -957,11 +960,92 @@ export function directoryChanged(rt: Runtime): void {
   }
 }
 
+/**
+ * A page's state frame for one reader: the frame shared by everyone with the
+ * same access, plus which of its threads this reader stopped following (only
+ * theirs, never anyone else's). Left out when it would not fit the frame.
+ */
+export function personalState(
+  rt: Runtime,
+  frame: InteractionsStateFrame,
+  personId: string,
+): InteractionsStateFrame {
+  const notFollowing: string[] = [];
+  for (const snap of frame.interactions) {
+    const s = rt.interactions.get(snap.id);
+    if (s?.participants.includes(personId) && !follows(s, personId)) notFollowing.push(s.id);
+  }
+  if (notFollowing.length === 0) return frame;
+  const out = { ...frame, notFollowing };
+  return JSON.stringify(out).length <= LIMITS.MAX_OUTBOUND_FRAME_CHARS ? out : frame;
+}
+
+/**
+ * Something changed for one person alone (what they have seen, whether they
+ * follow): their own sockets hear it (the page's frame and their attention,
+ * or a tick for the web app), and nobody else's. No push, no waits woken.
+ */
+export function fanOutPersonal(rt: Runtime, personId: string, s: InteractionState): void {
+  for (const { socket, a } of liveSockets(rt)) {
+    if (a.caller.personId !== personId || !canSee(a.caller.access, s.id)) continue;
+    if (a.caller.class === "full") {
+      if (s.anchor.level !== "unanchored")
+        sendFrame(
+          socket,
+          personalState(rt, buildInteractionsState(rt, s.url, a.caller.access), personId),
+        );
+    } else {
+      sendFrame(socket, { v: 1, type: "tick" });
+    }
+    sendFrame(socket, buildAttentionFrame(rt, a.caller));
+  }
+}
+
+type Because = NonNullable<ReturnType<typeof needsActor>>;
+
+/**
+ * A new message reaches each person it is for (`to`, with their own reason)
+ * as a `notify` frame on their extension's sockets that may see the thread,
+ * worded by the one arrival rule (`arrivalHeadline`).
+ */
+export function sendArrival(
+  rt: Runtime,
+  s: InteractionState,
+  msg: InteractionState["thread"][number],
+  to: ReadonlyMap<string, Because>,
+): void {
+  const name = personSummary(rt, msg.authorId).name;
+  for (const [personId, because] of to) {
+    sendNotify(rt, s, {
+      title: arrivalHeadline({
+        because,
+        name,
+        kind: s.kind,
+        own: msg.agent === true && msg.authorId === personId,
+      }),
+      body: msg.body.text,
+      personIds: [personId],
+      because,
+      msgId: msg.msgId,
+      fromActorId: msg.authorId,
+      ...(msg.agent ? { agent: true } : {}),
+    });
+  }
+}
+
 /** A notify frame to the named people's Full sockets that may see the interaction. */
 export function sendNotify(
   rt: Runtime,
   s: InteractionState,
-  input: { title: string; body: string; personIds: Iterable<string> },
+  input: {
+    title: string;
+    body: string;
+    personIds: Iterable<string>;
+    because?: string;
+    msgId?: string;
+    fromActorId?: string;
+    agent?: true;
+  },
 ): void {
   const targets = new Set(input.personIds);
   if (targets.size === 0) return;
@@ -974,7 +1058,12 @@ export function sendNotify(
     title: flattenFences(input.title).slice(0, LIMITS.MAX_TITLE),
     body: flattenFences(input.body).slice(0, LIMITS.MAX_ANCHOR_LABEL),
     ...(s.anchor.level !== "unanchored" ? { url: s.url } : {}),
+    ...(s.anchor.level !== "unanchored" && s.hostUrl !== undefined ? { hostUrl: s.hostUrl } : {}),
     ...(s.ask?.stakes !== undefined ? { stakes: s.ask.stakes } : {}),
+    ...(input.because !== undefined ? { because: input.because } : {}),
+    ...(input.msgId !== undefined ? { msgId: input.msgId } : {}),
+    ...(input.fromActorId !== undefined ? { fromActorId: input.fromActorId } : {}),
+    ...(input.agent ? { agent: true } : {}),
   };
   for (const { socket, a } of liveSockets(rt)) {
     if (a.caller.class !== "full") continue;

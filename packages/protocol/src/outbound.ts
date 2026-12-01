@@ -133,6 +133,11 @@ export const InteractionsStateSchema = z.object({
   keptOmitted: z.optional(z.array(z.uuid()).check(z.maxLength(LIMITS.MAX_INTERACTIONS_PER_STATE))),
   /** The page's kept Edits, each a program the viewer may toggle (spec §8). */
   kept: z.optional(z.array(KeptEditSchema).check(z.maxLength(LIMITS.MAX_INTERACTIONS_PER_STATE))),
+  /**
+   * The threads in this frame its reader took part in but stopped following.
+   * Personal: built for each socket's own person, never anyone else's.
+   */
+  notFollowing: z.optional(z.array(z.uuid()).check(z.maxLength(LIMITS.MAX_INTERACTIONS_PER_STATE))),
 });
 export type InteractionsStateFrame = z.infer<typeof InteractionsStateSchema>;
 
@@ -198,8 +203,15 @@ export type AttentionFrame = z.infer<typeof AttentionSchema>;
 
 /**
  * Summon (vision tenet #2 — attention management): an interaction needs the
- * human. The SW raises an OS notification; stakes decide loudness (dangerous
- * always notifies). The badge itself rides `attention`, never this frame.
+ * human. The extension announces it once (a card on the tab the person is
+ * looking at, else a system notification); stakes decide loudness. The badge
+ * itself rides `attention`, never this frame.
+ *
+ * A new message in a thread the person follows (or that mentions them) is an
+ * arrival: it carries the message (`msgId`, its writer `fromActorId`, `agent`
+ * when the writer's agent wrote it), the reader's own reason (`because`, a
+ * plain tag as on an attention row), and the page shared (`hostUrl`). `title`
+ * and `body` still say it for a client that reads nothing else.
  */
 export const NotifySchema = z.object({
   v: z.literal(1),
@@ -209,7 +221,12 @@ export const NotifySchema = z.object({
   title: bounded(LIMITS.MAX_TITLE),
   body: bounded(LIMITS.MAX_ANCHOR_LABEL),
   url: z.optional(bounded(LIMITS.MAX_URL)),
+  hostUrl: z.optional(bounded(LIMITS.MAX_URL)),
   stakes: z.optional(StakesSchema),
+  because: z.optional(bounded(LIMITS.MAX_TAG)),
+  msgId: z.optional(bounded(LIMITS.MAX_ANCHOR_ID)),
+  fromActorId: z.optional(bounded(LIMITS.MAX_ACTOR_ID)),
+  agent: z.optional(z.boolean()),
 });
 export type Notify = z.infer<typeof NotifySchema>;
 

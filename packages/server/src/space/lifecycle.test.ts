@@ -238,7 +238,7 @@ describe("web push", () => {
     );
     expect(payload).toMatchObject({
       interactionId: id,
-      title: "Bea · mentioned you",
+      title: "Bea mentioned you",
       body: "your call",
     });
     expect(payload.url).toBe(`/app/#/t/s_aaaaaaaaaaaaaaaaaaaa/${id}`);

@@ -1,32 +1,28 @@
 import { type InteractionState, needsActor } from "@onlay/kernel";
-import { flattenFences } from "@onlay/protocol";
+import {
+  ARRIVAL_BODY_MAX,
+  arrivalFallbackBody,
+  arrivalHeadline,
+  previewFirstLine,
+} from "@onlay/protocol";
 import type { PushSubscriptionRow } from "./push-store";
 import { canSee, personSummary, type Runtime, revokedHere, rowText, storedAccess } from "./runtime";
 import { pushTopicOf, sendWebPush, type VapidKeys } from "./webpush";
 
 /**
- * Web Push triggering — server-authoritative: a push fires exactly when a
- * mutation moves an interaction INTO a subscriber's needs-you set (the kernel
- * `needsActor` semantics, nothing more). The diff is between the state before
+ * Web Push triggering — server-authoritative: a new message in a Comment or
+ * Edit reaches the people it is for (`arrivalOf`: its followers, the people it
+ * mentions, anyone it newly needs; never its writer); any other mutation
+ * pushes exactly when it moves an interaction INTO a subscriber's needs-you
+ * set (the kernel `needsActor` semantics, nothing more). The diff is between the state before
  * and after the one mutation, so it needs no memory that eviction could lose,
  * and it is self-action-safe: `needsActor` never adds you for your own
  * message. A subscriber only hears about interactions their access shows.
  */
 
 const PUSH_TTL_SECONDS = 24 * 3600;
-const PUSH_BODY_MAX = 120;
 
 type Because = NonNullable<ReturnType<typeof needsActor>>;
-
-const PHRASE: Record<Because, string> = {
-  "waiting-on": "needs you",
-  mentioned: "mentioned you",
-  "thread-reply": "replied",
-  verify: "ready to verify",
-  "agent-answered": "an agent answered",
-  shared: "shared a thread with you",
-  "waiting-on-agent": "waiting on an agent",
-};
 
 /** The encrypted payload the web app's service worker shows. */
 interface PushPayload {
@@ -95,6 +91,8 @@ export function pushOnMutation(
   rt: Runtime,
   prev: InteractionState | undefined,
   next: InteractionState,
+  /** A new message's readers (`arrivalOf`), each with their reason: each hears of every one. */
+  arrivalTo?: ReadonlyMap<string, Because>,
 ): void {
   const vapid = vapidKeysOf(rt);
   if (!vapid) return; // push is off in this deployment
@@ -130,9 +128,15 @@ export function pushOnMutation(
     }
     const current = storedAccess(rt, row.personId)?.access ?? null;
     if (current === null || !canSee(current, next.id)) continue;
-    const because = needsActor(next, row.personId);
+    let because: Because | null | undefined;
+    if (arrivalTo) {
+      // A new message: exactly the people it reaches, already needed or not.
+      because = arrivalTo.get(row.personId);
+    } else {
+      because = needsActor(next, row.personId);
+      if (prev && needsActor(prev, row.personId)) continue; // already needed them
+    }
     if (!because) continue;
-    if (prev && needsActor(prev, row.personId)) continue; // already needed them
     const delivery = deliver(rt, vapid, row, next, because, threadDriven);
     rt.deps.waitUntil?.(delivery);
   }
@@ -153,15 +157,26 @@ async function deliver(
       ? (s.ask?.answers.at(-1)?.actorId ?? s.authorId)
       : s.authorId;
   const voice = personSummary(rt, voiceId).name;
-  // A notification is a preview: each fenced block reduced to its code, before the cut.
-  const preview = threadDriven && voicedMsg ? flattenFences(voicedMsg.body.text) : rowText(s, true);
+  // A notification is a preview: its first line, each fenced block reduced to its code, before the cut.
+  const preview = previewFirstLine(
+    threadDriven && voicedMsg ? voicedMsg.body.text : rowText(s, true),
+  );
+  const own =
+    because === "verify" || because === "waiting-on"
+      ? s.authorId === row.personId
+      : voiceId === row.personId;
+  const name =
+    because === "verify" || because === "waiting-on" ? personSummary(rt, s.authorId).name : voice;
   const spaceId = rt.deps.spaceId;
   const payload: PushPayload = {
     interactionId: s.id,
     ...(spaceId ? { spaceId } : {}),
     kind: s.kind,
-    title: `${voice} · ${PHRASE[because]}`,
-    body: preview.slice(0, PUSH_BODY_MAX),
+    title: arrivalHeadline({ because, name, kind: s.kind, own }),
+    body: (preview.trim() === "" ? arrivalFallbackBody(because) : preview).slice(
+      0,
+      ARRIVAL_BODY_MAX,
+    ),
     url: spaceId ? `/app/#/t/${spaceId}/${s.id}` : `/app/#/i/${s.id}`,
   };
   try {

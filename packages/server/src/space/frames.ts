@@ -32,6 +32,7 @@ import {
   needsRevalidation,
   needsYouCount,
   originsFor,
+  personalState,
   personOf,
   type Runtime,
   type SocketAttachment,
@@ -639,7 +640,14 @@ function dispatch(rt: Runtime, socket: SpaceSocket, raw: unknown): void {
       return;
     }
     case "interaction-sync":
-      sendFrame(socket, buildInteractionsState(rt, unwrapForPage(msg.frameUrl), caller.access));
+      sendFrame(
+        socket,
+        personalState(
+          rt,
+          buildInteractionsState(rt, unwrapForPage(msg.frameUrl), caller.access),
+          caller.personId,
+        ),
+      );
       return;
     case "attention-sync":
       sendFrame(socket, buildAttentionFrame(rt, caller));
