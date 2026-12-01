@@ -177,12 +177,42 @@ export function askIsOpen(s: Snapshot): boolean {
  * client mirrors: the extension duty surface (`overlay/resnap-model`), the PWA
  * fresh-look button, and — enforced server-side — the kernel's `requestResnap`
  * (which inlines the same level test, being unable to import render). */
+/** The follow control's words, the same in both clients (the copywriter's, verbatim). */
+export const FOLLOW_COPY = {
+  unfollow: "Unfollow",
+  unfollowTitle: "Stop following new replies in this thread. Mentions still reach you.",
+  unfollowed: "Unfollowed. Mentions still reach you.",
+  follow: "Follow",
+  followTitle: "Follow this thread for new replies. Mentions still reach you while unfollowed.",
+  following: "Following. New replies appear in your Inbox.",
+  failed: "Following didn't change. Try again.",
+} as const;
+
+/** Each reason a thread needs its reader, in the words both clients show (the copywriter's). */
+const BECAUSE_LABELS: Readonly<Record<string, string>> = {
+  "thread-reply": "new reply",
+  mentioned: "mentioned you",
+  shared: "shared with you",
+  verify: "ready to verify",
+  "agent-answered": "agent answered",
+  "waiting-on": "waiting on you",
+};
+
 /**
- * The Inbox row's reason, in words both clients show beside the row; null for
- * no reason or one this build does not know (the row shows nothing extra).
+ * Why a thread needs its reader, in words both clients show beside an Inbox
+ * row and in a thread's header; null for no reason, `waiting-on-agent` (its
+ * agent-work label says it) or one this build does not know.
  */
 export function becauseLabel(because: unknown): string | null {
-  return because === "shared" ? "Shared with you" : null;
+  return typeof because === "string" ? (BECAUSE_LABELS[because] ?? null) : null;
+}
+
+/**
+ * The agent-work label beside a reason: left out when the reason already says
+ * an agent answered, so a row never reads "agent answered · answered".
+ */
+export function showsAgentWork(because: unknown): boolean {
+  return because !== "agent-answered";
 }
 
 export function anchorIsCapturable(anchor: Anchor): boolean {

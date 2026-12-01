@@ -258,7 +258,7 @@ export function afterMutation(
 }
 
 /** A new message and who it reaches, with each person's reason. */
-export interface Arrival {
+interface Arrival {
   msg: InteractionState["thread"][number];
   to: Map<string, NonNullable<ReturnType<typeof needsActor>>>;
 }
@@ -270,10 +270,7 @@ export interface Arrival {
  * person who wrote it
  * (their own agent's message does reach them). Visibility is the sender's.
  */
-export function arrivalOf(
-  prev: InteractionState | undefined,
-  next: InteractionState,
-): Arrival | null {
+function arrivalOf(prev: InteractionState | undefined, next: InteractionState): Arrival | null {
   if (next.kind === "ask") return null;
   if (next.thread.length <= (prev?.thread.length ?? 0)) return null;
   const msg = next.thread.at(-1);

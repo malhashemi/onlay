@@ -8,6 +8,7 @@
 // implementation state. The panel is a pure view — it re-renders from the
 // latest snapshot.
 import { previewFirstLine, type RawThreadMsg } from "@onlay/protocol";
+import { becauseLabel, showsAgentWork } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
 import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { getPrefs, patchPrefs } from "../prefs";
@@ -34,6 +35,7 @@ import {
   writeRichDraft,
 } from "./drafts";
 import { routePointerDrag } from "./drag-router";
+import { type FollowDeps, paintFollow, toggleFollow } from "./follow";
 import {
   AGENT_WORK_LABEL,
   agentWorkStatus,
@@ -91,6 +93,8 @@ export interface ThreadPanelDeps {
   share?: ShareDeps;
   /** A kept Edit's standing on this page (the kept layer). */
   keptStatus?(interactionId: string): { unresolved: boolean } | null;
+  /** Whether the reader follows the thread, and the control that changes it. */
+  follow?: FollowDeps;
 }
 
 /** What a kept Edit's sidecar says when its program can't be applied here. */
@@ -116,7 +120,16 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
   const copyAgent = el("button", "btn ghost sm", COPY_COPY.action);
   copyAgent.style.display = "none";
   const close = el("button", "btn ghost sm", "Close");
-  head.append(title, reanchor, freshLook, copyAgent, share, close);
+  // Unfollow / Follow: the reader's own choice for this thread, shown once known.
+  const follow = el("button", "btn ghost sm follow-btn") as HTMLButtonElement;
+  follow.type = "button";
+  follow.style.display = "none";
+  head.append(title, reanchor, freshLook, copyAgent, follow, share, close);
+  follow.addEventListener("click", (e) => {
+    if (!e.isTrusted || currentId === null || !deps.follow || follow.disabled) return;
+    const s = app.byId(currentId);
+    if (s) toggleFollow(deps.follow, follow, s.id, s.spaceId, () => render());
+  });
   copyAgent.addEventListener("click", (e) => {
     if (!e.isTrusted || currentId === null) return;
     const s = app.byId(currentId);
@@ -540,6 +553,24 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
 
   /** The header's state chip, by the server's attention as the Inbox shows it (waitingOn until it knows the thread). */
   let stateChipEl: HTMLElement | null = null;
+  /** The header's reason and agent-work words, painted by `paintReason`. */
+  let reasonEl: HTMLElement | null = null;
+  let workEl: HTMLElement | null = null;
+  /** Why it needs the reader (the Inbox's reason) and its agent work, never both "answered". */
+  function paintReason(s: Snapshot): void {
+    const because = app.because(s.id);
+    const reason = becauseLabel(because);
+    if (reasonEl) {
+      reasonEl.textContent = reason ? `· ${reason}` : "";
+      reasonEl.style.display = reason ? "" : "none";
+    }
+    const work = agentWorkStatus(s.agentWork);
+    if (workEl) {
+      const show = work !== null && work !== undefined && showsAgentWork(because);
+      workEl.textContent = show && work ? `· ${AGENT_WORK_LABEL[work]}` : "";
+      workEl.style.display = show ? "" : "none";
+    }
+  }
   function paintStateChip(chip: HTMLElement, s: Snapshot): void {
     chip.className = `chip ${CHIP_STATES[chipFor(s.state, app.needsYou(s))].cls}`;
   }
@@ -564,7 +595,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
     const changed = s ? changedSince(copiedStore(), app, s) : false;
     const kept = s ? (deps.keptStatus?.(s.id) ?? null) : null;
     const replyingToMsgId = replyQuote(replyKey, s?.thread);
-    const paintKey = `${JSON.stringify(s ?? null)}|${editingMsgId}|${replyingToMsgId}|${shareOpen}|${app.presentationRev()}|${changed}|${kept?.unresolved}|${replySending.has(currentId ?? "")}|${replyNotSent.has(currentId ?? "")}`;
+    const paintKey = `${JSON.stringify(s ?? null)}|${editingMsgId}|${replyingToMsgId}|${shareOpen}|${app.presentationRev()}|${changed}|${kept?.unresolved}|${replySending.has(currentId ?? "")}|${replyNotSent.has(currentId ?? "")}|${currentId !== null ? deps.follow?.state(currentId) : ""}`;
     if (
       sameThread &&
       paintKey === lastPaintKey &&
@@ -574,6 +605,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
       // The Inbox moved and nothing else did: only the chip changes, in place,
       // so what the reader is doing in the thread (a Copy's "Copied.") stays.
       if (s && stateChipEl) paintStateChip(stateChipEl, s);
+      if (s) paintReason(s);
       return;
     }
     lastPaintKey = paintKey;
@@ -582,6 +614,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
     freshLook.style.display = "none";
     share.style.display = "none";
     copyAgent.style.display = "none";
+    follow.style.display = "none";
     if (!s) {
       stateChipEl = null;
       lastThreadLen = 0;
@@ -601,6 +634,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
     freshLook.style.display = captureDue ? "inline-flex" : "none";
     share.style.display = guest ? "none" : "inline-flex";
     copyAgent.style.display = "inline-flex";
+    paintFollow(follow, deps.follow?.state(s.id));
     share.classList.toggle("active", shareOpen);
 
     const meta = el("div", "row-wrap");
@@ -611,8 +645,12 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
     stateChipEl = stateChip;
     meta.append(kindChip, stateChip, microLabel(anchorLabel(s.anchor)));
     if (s.anchorLost) meta.append(el("span", "dim", "· anchor lost"));
-    const work = agentWorkStatus(s.agentWork);
-    if (work) meta.append(el("span", "dim", `· ${AGENT_WORK_LABEL[work]}`));
+    // Why it needs the reader, as the Inbox says it (beside the state chip),
+    // and its agent work: painted in place when only the Inbox moves.
+    reasonEl = el("span", "dim because");
+    workEl = el("span", "dim");
+    meta.append(reasonEl, workEl);
+    paintReason(s);
     if (app.multiSpace()) meta.append(el("span", "dim", `· ${app.space(s.spaceId)?.name ?? ""}`));
     if (changed) meta.append(el("span", "dim", `· ${CHANGED_SINCE_COPIED}`));
     if (kept?.unresolved) meta.append(el("span", "dim", `· ${KEPT_UNRESOLVED}`));

@@ -7,6 +7,8 @@
 // relayed to a tab is tagged with its space; page syncs pass the privacy gate
 // (sw/gate.ts); the badge is the sum of each space's needs-you count.
 import {
+  ARRIVAL_BODY_MAX,
+  arrivalFallbackBody,
   ExtensionTokenResponseSchema,
   InboxResponseSchema,
   LIMITS,
@@ -16,12 +18,14 @@ import {
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
   parseOutbound,
+  previewFirstLine,
   ShareListResponseSchema,
   type SpaceSummary,
 } from "@onlay/protocol";
 import { highlightRuns } from "@onlay/render/highlight";
 import { scanFlat } from "./overlay/capture/flat";
 import { createAccountApi, type Pin } from "./sw/account";
+import { ANNOUNCED_KEY, type Arrival, createAnnouncer, threadCount } from "./sw/arrivals";
 import { attentionAnswer, INBOX_KEY, INBOX_OWNER_KEY, inboxOwner, keptLists } from "./sw/attention";
 import { createSignInFlow, type PendingSignIn } from "./sw/auth";
 import { createDraftStore, DRAFTS_KEY } from "./sw/drafts";
@@ -469,7 +473,7 @@ async function clearAccount(): Promise<void> {
     "needs",
     INBOX_KEY,
     INBOX_OWNER_KEY,
-    "announcedNeeds",
+    ANNOUNCED_KEY,
     "inboxNeedsYou",
     DRAFTS_KEY,
   ]);
@@ -699,13 +703,24 @@ async function handleFrame(
       broadcastToTabs({ type: "attention-tick", spaceId });
       return;
     case "notify":
-      void summon(
-        spaceId,
-        msg.interactionId,
-        `onlay — ${msg.title}`,
-        msg.body,
-        msg.url,
-        msg.stakes,
+      // Announced once: a card on the tab the person is looking at, else a
+      // system notification (sw/arrivals.ts).
+      announcer.push(
+        {
+          spaceId,
+          interactionId: msg.interactionId,
+          kind: msg.kind,
+          title: msg.title,
+          body: msg.body,
+          ...(msg.url !== undefined ? { url: msg.url } : {}),
+          ...(msg.hostUrl !== undefined ? { hostUrl: msg.hostUrl } : {}),
+          ...(msg.stakes !== undefined ? { stakes: msg.stakes } : {}),
+          ...(msg.because !== undefined ? { because: msg.because } : {}),
+          ...(msg.msgId !== undefined ? { msgId: msg.msgId } : {}),
+          ...(msg.fromActorId !== undefined ? { fromActorId: msg.fromActorId } : {}),
+          ...(msg.agent === true ? { agent: true } : {}),
+        },
+        accountGen.current(),
       );
       return;
     case "interactions-state":
@@ -841,16 +856,107 @@ async function handleGetInbox(sendResponse: (r: unknown) => void): Promise<void>
 async function handleGetAttention(sendResponse: (r: unknown) => void): Promise<void> {
   await booted;
   if (!token) return sendResponse({ ok: true, personId: null, attention: null });
-  const stored = await chrome.storage.session.get([INBOX_KEY, INBOX_OWNER_KEY]);
-  sendResponse({ ok: true, ...attentionAnswer(stored, accountGen.current()) });
+  const stored = await chrome.storage.session.get([
+    INBOX_KEY,
+    INBOX_OWNER_KEY,
+    "needs",
+    "inboxNeedsYou",
+  ]);
+  const answer = attentionAnswer(stored, accountGen.current());
+  // Everything that needs the person, every space: the toolbar badge's count, for the orb.
+  const needs = stored as { needs?: Record<string, number | null>; inboxNeedsYou?: number };
+  sendResponse({
+    ok: true,
+    ...answer,
+    ...(answer.attention
+      ? { needsYouCount: badgeCount(needs.needs ?? {}, spaceIds(), needs.inboxNeedsYou) }
+      : {}),
+  });
 }
 
-// ---- notifications ----
+// ---- arrivals: announced once, on the looked-at tab or as a notification ----
 
-function notificationPriority(stakes?: "routine" | "careful" | "dangerous"): -1 | 1 | 2 {
+/** How long the looked-at tab has to say it showed the card. */
+const ARRIVAL_ANSWER_MS = 1500;
+
+const announcer = createAnnouncer({
+  announced: async () => {
+    const got = (await chrome.storage.session.get(ANNOUNCED_KEY)) as Record<string, unknown>;
+    const v = got[ANNOUNCED_KEY];
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+  },
+  remember: async (keys) => {
+    await chrome.storage.session.set({ [ANNOUNCED_KEY]: keys });
+  },
+  lookedAt: async () => {
+    // Only when a browser window has focus: its active tab, if it has finished loading.
+    const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+    if (!win?.focused || win.id === undefined) return null;
+    const [tab] = await chrome.tabs.query({ active: true, windowId: win.id }).catch(() => []);
+    if (tab?.id === undefined || tab.status !== "complete") return null;
+    if (tab.url !== undefined && !/^https?:/i.test(tab.url)) return null;
+    return { tabId: tab.id };
+  },
+  askTab: (tabId, items) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ARRIVAL_ANSWER_MS);
+      chrome.tabs.sendMessage(tabId, { type: "arrival", items }, { frameId: 0 }).then(
+        (answer: { handled?: unknown } | undefined) => {
+          clearTimeout(timer);
+          resolve({ handled: answer?.handled === true });
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(null); // no content script there (a browser page, the store)
+        },
+      );
+    }),
+  notify: (items) => notifyArrivals(items),
+  generation: () => accountGen.current(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+});
+
+function notificationPriority(stakes?: "routine" | "careful" | "dangerous"): 0 | 1 | 2 {
   if (stakes === "dangerous") return 2;
   if (stakes === "careful") return 1;
-  return -1;
+  return 0;
+}
+
+/** A page as a notification names it: host and path. */
+function pageOf(url: string | undefined): string {
+  if (url === undefined) return "";
+  try {
+    const u = new URL(url);
+    return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+  } catch {
+    return "";
+  }
+}
+
+/** One system notification for arrivals that came together (the copywriter's patterns). */
+async function notifyArrivals(items: Arrival[]): Promise<void> {
+  const newest = items.at(-1);
+  if (!newest) return;
+  const n = threadCount(items);
+  const firstLine = previewFirstLine(newest.body).trim();
+  const title = n > 1 ? `${n} items need you in Onlay` : newest.title;
+  const message =
+    n > 1
+      ? "Open your Inbox to see what's new."
+      : (firstLine === "" ? arrivalFallbackBody(newest.because) : firstLine).slice(
+          0,
+          ARRIVAL_BODY_MAX,
+        );
+  const page = pageOf(newest.hostUrl ?? newest.url);
+  const multi = spaces.length > 1;
+  const spaceName = spaces.find((s) => s.id === newest.spaceId)?.name ?? "";
+  const context = multi && page !== "" ? `${spaceName} · ${page}` : multi ? spaceName : page;
+  const stakes = items.some((a) => a.stakes === "dangerous")
+    ? "dangerous"
+    : items.some((a) => a.stakes === "careful")
+      ? "careful"
+      : newest.stakes;
+  await summon(newest.spaceId, newest.interactionId, title, message, newest.url, stakes, context);
 }
 
 async function summon(
@@ -860,6 +966,7 @@ async function summon(
   message: string,
   url: string | undefined,
   stakes?: "routine" | "careful" | "dangerous",
+  contextMessage?: string,
 ): Promise<void> {
   await chrome.storage.session.set({
     [`notif:${id}`]: { spaceId, interactionId: id, ...(url !== undefined ? { url } : {}) },
@@ -870,6 +977,7 @@ async function summon(
       iconUrl: chrome.runtime.getURL("icon128.png"),
       title,
       message,
+      ...(contextMessage ? { contextMessage } : {}),
       priority: notificationPriority(stakes),
     });
   } catch (err) {
@@ -1362,19 +1470,25 @@ async function handleGetInteraction(
   if (!t) return send({ ok: false, ...(token && str(m.id) ? { notFound: true } : {}) });
   // `peek`: a read that never pays the "shared with you" debt (automatic recovery).
   const peek = m.peek === true ? "?peek=1" : "";
-  const { res, data } = await apiJson<{ interaction?: unknown; kept?: unknown }>(
-    spacePath(t.spaceId, `/interaction/${encodeURIComponent(t.id)}${peek}`),
-  );
+  const { res, data } = await apiJson<{
+    interaction?: unknown;
+    kept?: unknown;
+    following?: unknown;
+  }>(spacePath(t.spaceId, `/interaction/${encodeURIComponent(t.id)}${peek}`));
   if (!data) return send({ ok: false, status: res?.status, notFound: res?.status === 404 });
   send({
     ok: true,
     interaction: data.interaction ?? data,
     ...(data.kept !== undefined ? { kept: data.kept } : {}),
+    // Whether this person follows it: theirs alone, for their own document.
+    ...(typeof data.following === "boolean" ? { following: data.following } : {}),
   });
 }
 
 /** Off-page mutations ride HTTP: rows bound to other pages can't pass the WS URL gate. */
 const INTERACTION_CALL_OPS = new Set([
+  "follow",
+  "seen",
   "reply",
   "edit",
   "delete",

@@ -16,6 +16,7 @@ import {
   needsReader,
   pathLabel,
   shownUrl,
+  showsAgentWork,
   snapshotSummary,
 } from "@onlay/render/interaction-view";
 import { filterSpaces } from "@onlay/render/space-select";
@@ -570,7 +571,8 @@ export function createCommandBar(app: App, deps: CommandBarDeps): CommandBar {
     meta.append(avatar(actor, "sm"), el("span", "q-actor", actor.name));
     if (app.multiSpace()) meta.appendChild(el("span", "q-away", spaceName(r.spaceId)));
     meta.appendChild(el("span", "q-context", placeLabel(r)));
-    if (r.agentWork) meta.appendChild(el("span", "q-away", AGENT_WORK_LABEL[r.agentWork]));
+    if (r.agentWork && showsAgentWork(r.because))
+      meta.appendChild(el("span", "q-away", AGENT_WORK_LABEL[r.agentWork]));
     const reason = becauseLabel(r.because);
     if (reason) meta.appendChild(el("span", "q-away", reason));
     const snapshot = r.local ? app.byId(r.interactionId) : undefined;

@@ -9,7 +9,13 @@
 // the bar; Esc clears, then blurs; arrows walk the rows.
 
 import type { InboxResponse, InboxRow } from "@onlay/protocol";
-import { becauseLabel, chipState, hostOf, shownUrl } from "@onlay/render/interaction-view";
+import {
+  becauseLabel,
+  chipState,
+  hostOf,
+  shownUrl,
+  showsAgentWork,
+} from "@onlay/render/interaction-view";
 import * as api from "../api";
 import { emptyState, errorState, header, screenBody } from "../chrome";
 import { avatar } from "../components/avatar";
@@ -372,7 +378,7 @@ function inboxRow(
   const right = el("div", "row-right");
   const reason = becauseLabel(row.because);
   if (reason) right.append(el("span", "state-chip because", reason));
-  if (row.agentWork) {
+  if (row.agentWork && showsAgentWork(row.because)) {
     const work = el("span", "state-chip agent-work", AGENT_WORK_LABEL[row.agentWork]);
     work.setAttribute("data-state", "waiting");
     right.append(work);

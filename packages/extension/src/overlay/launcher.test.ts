@@ -356,3 +356,28 @@ describe("launcher orb", () => {
     expect(dot.className).toBe("orb-status offline");
   });
 });
+
+describe("the orb says what needs the person", () => {
+  test("a count above zero wears the amber ring and is in the orb's name", () => {
+    const rig = orbRig();
+    const btn = rig.orb.element;
+    expect(btn.getAttribute("aria-label")).toBe("Onlay, open your Inbox");
+    rig.orb.setBadge(1);
+    expect(btn.classList.contains("has-needs")).toBe(true);
+    expect(btn.getAttribute("aria-label")).toBe("Onlay, 1 needs you, open your Inbox");
+    rig.orb.setBadge(3);
+    expect(btn.getAttribute("aria-label")).toBe("Onlay, 3 need you, open your Inbox");
+    rig.orb.setBadge(0);
+    expect(btn.classList.contains("has-needs")).toBe(false);
+    expect(btn.getAttribute("aria-label")).toBe("Onlay, open your Inbox");
+  });
+
+  test("an arrival breathes one ring out, once", () => {
+    const rig = orbRig();
+    rig.orb.ping();
+    expect(rig.orb.element.classList.contains("ping")).toBe(true);
+    const ring = rig.orb.element.querySelector(".orb-ping") as HTMLElement;
+    ring.dispatchEvent(new (currentWindow().Event)("animationend") as unknown as Event);
+    expect(rig.orb.element.classList.contains("ping")).toBe(false);
+  });
+});

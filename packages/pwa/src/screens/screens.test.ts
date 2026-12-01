@@ -790,7 +790,7 @@ describe("inbox: why a row is there", () => {
     await settle();
     const text = screen.node.textContent ?? "";
     expect(text).toContain("shared one");
-    expect(text).toContain("Shared with you");
+    expect(text).toContain("shared with you");
     expect(text).not.toContain("from-the-future");
     expect(screen.node.querySelectorAll(".because")).toHaveLength(1);
     screen.dispose?.();
@@ -942,5 +942,106 @@ describe("compose", () => {
     );
     await settle();
     expect(screen.node.querySelector(".space-select")).toBeNull();
+  });
+});
+
+describe("thread: following it", () => {
+  const replyRow = {
+    interactionId: IID,
+    kind: "comment",
+    state: "open",
+    anchorLabel: "page-level",
+    fromActorId: BOB,
+    waitingOnIds: [],
+    ts: 1,
+    spaceId: S,
+    text: "Can you tighten this?",
+    because: "thread-reply",
+  };
+  function server(sent: unknown[]): Responder {
+    let following = true;
+    return (method, path, body) => {
+      if (method === "GET" && path === "/api/inbox")
+        return [200, { needsYou: [replyRow], waiting: [], recent: [], needsYouCount: 1 }];
+      if (method === "GET" && path.startsWith(`/s/${S}/interaction/${IID}`))
+        return [200, { interaction: SNAP, following }];
+      if (method === "POST" && path === `/s/${S}/interaction/${IID}/follow`) {
+        sent.push(body);
+        following = (body as { following: boolean }).following;
+        return [200, { ok: true, interactionId: IID, following }];
+      }
+      return threadServer()(method, path, undefined);
+    };
+  }
+
+  test("the header says why it needs you, and Unfollow stops following it", async () => {
+    const sent: unknown[] = [];
+    const { screen } = mount(meWith("member"), server(sent), (ctx) => threadScreen(ctx, S, IID));
+    await settle();
+    await settle();
+    expect(screen.node.querySelector(".detail-chips .because")?.textContent).toBe("new reply");
+    const btn = screen.node.querySelector<HTMLButtonElement>(".follow-pill");
+    expect(btn?.textContent).toBe("Unfollow");
+    expect(btn?.title).toBe("Stop following new replies in this thread. Mentions still reach you.");
+    const click = new MouseEvent("click", { bubbles: true });
+    Object.defineProperty(click, "isTrusted", { value: true });
+    btn?.dispatchEvent(click);
+    await settle();
+    expect(sent).toEqual([{ following: false }]);
+    expect(screen.node.querySelector(".follow-pill")?.textContent).toBe("Follow");
+    screen.dispose?.();
+  });
+
+  test("a read while the tab is hidden peeks: it never counts as the person seeing it", async () => {
+    const vis = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      const { screen, calls } = mount(meWith("member"), server([]), (ctx) =>
+        threadScreen(ctx, S, IID),
+      );
+      await settle();
+      expect(calls).toContain(`GET /s/${S}/interaction/${IID}?peek=1`);
+      screen.dispose?.();
+    } finally {
+      if (vis) Object.defineProperty(document, "visibilityState", vis);
+      else delete (document as unknown as Record<string, unknown>).visibilityState;
+    }
+  });
+});
+
+describe("inbox: a followed thread's new reply", () => {
+  test("says new reply", async () => {
+    const server: Responder = (method, path) => {
+      if (method === "GET" && path === "/api/inbox")
+        return [
+          200,
+          {
+            needsYou: [
+              {
+                interactionId: IID,
+                kind: "comment",
+                state: "open",
+                anchorLabel: "page-level",
+                fromActorId: BOB,
+                waitingOnIds: [],
+                ts: 1,
+                spaceId: S,
+                text: "one more",
+                because: "thread-reply",
+              },
+            ],
+            waiting: [],
+            recent: [],
+            needsYouCount: 1,
+          },
+        ];
+      if (method === "GET" && path.endsWith("/interaction")) return [200, { interactions: [] }];
+      return [200, {}];
+    };
+    const { screen } = mount(meWith("member"), server, (ctx) => inboxScreen(ctx));
+    await settle();
+    await settle();
+    expect(screen.node.querySelector(".because")?.textContent).toBe("new reply");
+    screen.dispose?.();
   });
 });

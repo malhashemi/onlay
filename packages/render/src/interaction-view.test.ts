@@ -540,7 +540,13 @@ describe("the ONE search matcher (F25 — command bar and PWA parity)", () => {
 
 describe("becauseLabel", () => {
   test("names a shared thread plainly and stays quiet for anything it does not know", () => {
-    expect(becauseLabel("shared")).toBe("Shared with you");
+    expect(becauseLabel("shared")).toBe("shared with you");
+    expect(becauseLabel("thread-reply")).toBe("new reply");
+    expect(becauseLabel("mentioned")).toBe("mentioned you");
+    expect(becauseLabel("verify")).toBe("ready to verify");
+    expect(becauseLabel("agent-answered")).toBe("agent answered");
+    expect(becauseLabel("waiting-on")).toBe("waiting on you");
+    expect(becauseLabel("waiting-on-agent")).toBeNull();
     expect(becauseLabel("mentioned-by-a-future-server")).toBeNull();
     expect(becauseLabel(undefined)).toBeNull();
   });

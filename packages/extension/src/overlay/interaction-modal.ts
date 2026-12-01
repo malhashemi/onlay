@@ -12,7 +12,7 @@
 // fetched by id — participant-scoped server truth.
 
 import { previewFirstLine } from "@onlay/protocol";
-import { shownUrl } from "@onlay/render/interaction-view";
+import { becauseLabel, shownUrl, showsAgentWork } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
 import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { HOSTED_COPY } from "../hosted-copy";
@@ -37,6 +37,7 @@ import {
   setReplyQuote,
   writeRichDraft,
 } from "./drafts";
+import { type FollowDeps, followButton } from "./follow";
 import { whenShown } from "./host";
 import {
   AGENT_WORK_LABEL,
@@ -97,6 +98,8 @@ export interface InteractionModalDeps {
    * child frame opens here, and its set's panel drives that frame.
    */
   renderVariantSet?(setId: string, mount: HTMLElement, interactionId: string, ref: ModalRef): void;
+  /** Whether the reader follows the thread, and the control that changes it. */
+  follow?: FollowDeps;
 }
 
 export interface InteractionModal {
@@ -382,8 +385,13 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     stateChipEl = el("span", undefined, s.state);
     paintStateChip();
     head.append(kindChip, stateChipEl);
+    // Why it needs the reader, as the Inbox says it (beside the state chip).
+    const because = app.because(s.id);
+    const reason = becauseLabel(because);
+    if (reason) head.appendChild(el("span", "dim because", reason));
     const work = agentWorkStatus(s.agentWork);
-    if (work) head.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
+    if (work && showsAgentWork(because))
+      head.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
     const stakes = isAsk(s) ? s.ask.stakes : undefined;
     if (stakes === "careful" || stakes === "dangerous") {
       head.appendChild(el("span", `chip chip-stakes-${stakes}`, stakes));
@@ -427,6 +435,9 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
       void copyAndRemember(app, itemText(app, item), [item]);
     });
     head.appendChild(copyAgent);
+    // Unfollow / Follow: the reader's own choice for this thread, shown once known.
+    const follow = deps.follow ? followButton(deps.follow, s.id, r.spaceId) : null;
+    if (follow) head.appendChild(follow);
     // Share (members only; a guest never shares): the same section as the side panel.
     const member = !app.isGuest(r.spaceId);
     if (member) {

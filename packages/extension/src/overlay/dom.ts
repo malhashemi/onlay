@@ -174,7 +174,13 @@ const ORB_CSS = `
 .orb:hover { transform: scale(1.05); box-shadow: var(--shadow); border-color: color-mix(in oklch, var(--primary) 55%, var(--border)); }
 .orb:active { cursor: grabbing; transform: scale(1); }
 .orb:focus-visible { outline: none; box-shadow: var(--ring-focus), var(--shadow-sm); }
-.orb.has-needs { box-shadow: var(--shadow-sm), var(--glow-signal); }
+/* Something needs the person: an amber ring around the orb's whole edge, set
+   off from any page by a hairline of the orb's own surface inside and a faint
+   dark edge outside, so it reads on light and dark pages alike. */
+.orb.has-needs {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px var(--amber), 0 0 0 3px color-mix(in oklch, var(--color-neutral-950) 40%, transparent), var(--shadow-sm);
+}
 .orb-mark { width: 24px; height: 24px; display: block; }
 .orb-status {
   position: absolute; right: 0; bottom: 0; width: 12px; height: 12px;
@@ -198,13 +204,14 @@ const ORB_CSS = `
   font: var(--weight-bold) 9px/16px var(--font); text-align: center;
   box-shadow: 0 0 0 2px var(--surface);
 }
-/* The announcement pulse: one anchor-ring breathing out of the orb when a
-   new needs-you arrives — appear, settle, never bounce (brand motion law). */
+/* The arrival: one amber ring breathing out of the orb when something new
+   arrives, once, then settling into the steady ring — appear, settle, never
+   bounce (brand motion law). It never loops. */
 .orb-ping {
-  position: absolute; inset: -3px; border-radius: 50%; pointer-events: none;
-  border: 2px solid var(--ring); opacity: 0;
+  position: absolute; inset: -4px; border-radius: 50%; pointer-events: none;
+  border: 2px solid var(--amber); opacity: 0;
 }
-.orb.ping .orb-ping { animation: orb-ping var(--duration-slow) var(--ease-out); }
+.orb.ping .orb-ping { animation: orb-ping 900ms var(--ease-out) 1 both; }
 /* Quiet markers to the orb's left: kept edits shown, items waiting for an agent. */
 .orb-notes {
   position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%);
@@ -221,8 +228,8 @@ const ORB_CSS = `
 .orb-note.agent { color: var(--k-change); }
 .orb.left-half .orb-notes { right: auto; left: calc(100% + 6px); align-items: flex-start; }
 @keyframes orb-ping {
-  0% { opacity: .85; transform: scale(.72); }
-  100% { opacity: 0; transform: scale(1.55); }
+  0% { opacity: .9; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.7); }
 }
 `;
 
@@ -378,23 +385,46 @@ textarea.input { min-height: 54px; }
   .react.pop { animation: none; }
 }
 
-/* ── the announcement card — a new needs-you introduces itself once ── */
-.announce-card {
-  position: fixed; top: 54px; right: 12px; z-index: 2147483647;
-  display: none; align-items: center; gap: 9px; max-width: 340px;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius-md); box-shadow: var(--shadow); padding: 9px 12px;
-  cursor: pointer; pointer-events: auto;
-  animation: announce-in var(--duration) var(--ease-out);
+/* ── the arrival card — something new rises from the orb, once ──
+   Anchored to the orb wherever it was dragged (placed by JS), the overlay's
+   card look: surface, hairline border, the amber edge of attention. It rises a
+   few px into place and settles; with reduced motion it simply appears. */
+.arrival-card {
+  position: fixed; z-index: 2147483647; display: none; flex-direction: column; gap: 8px;
+  width: 320px; max-width: calc(100vw - 16px);
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-left: 3px solid var(--amber);
+  border-radius: var(--radius-md); box-shadow: var(--shadow); padding: 10px 10px 0 12px;
+  pointer-events: auto; overflow: hidden;
+  animation: arrival-rise var(--duration) var(--ease-out) both;
 }
-@keyframes announce-in {
-  from { opacity: 0; transform: translateY(-6px); }
+.arrival-card.from-below { animation-name: arrival-rise-up; }
+@keyframes arrival-rise { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes arrival-rise-up { from { opacity: 0; transform: translateY(8px); } }
+.arrival-row { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+.arrival-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.arrival-title { font-weight: var(--weight-semibold); font-size: var(--text-sm); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival-line { color: var(--text-dim); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival-where { color: var(--text-mute); font: 10px/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival-x {
+  flex: none; cursor: pointer; border: 0; background: transparent; color: var(--text-mute);
+  width: 22px; height: 22px; border-radius: var(--radius-xs); font-size: 15px; line-height: 1;
 }
-@media (prefers-reduced-motion: reduce) { .announce-card { animation: none; } }
-.announce-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.announce-title { font-weight: var(--weight-semibold); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.announce-meta { display: flex; align-items: center; gap: 6px; }
-.announce-more { color: var(--text-mute); font: 10px var(--mono); }
+.arrival-x:hover { color: var(--text); background: var(--surface-2); }
+.arrival-x:focus-visible, .arrival-more:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+.arrival-actions { display: flex; align-items: center; gap: 10px; padding-left: 31px; }
+.arrival-more {
+  cursor: pointer; border: 0; background: transparent; padding: 2px 0;
+  color: var(--text-dim); font-size: var(--text-xs); text-decoration: underline; text-underline-offset: 2px;
+}
+.arrival-more:hover { color: var(--text); }
+.arrival-time { height: 2px; margin: 2px -10px 0 -12px; background: var(--amber-soft); }
+.arrival-time-left { height: 100%; background: var(--amber); transform-origin: left center; }
+.arrival-live {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) { .arrival-card, .arrival-card.from-below { animation: none; } }
 
 /* ── the command bar (ADR-0019 §2, Inbox era) ── */
 .bar-backdrop {

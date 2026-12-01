@@ -626,8 +626,8 @@ describe("command bar — why a row is there", () => {
       [...rig.bar.element.querySelectorAll(".q-main")]
         .find((n) => n.querySelector(".q-text")?.textContent === text)
         ?.querySelector(".q-meta")?.textContent ?? "";
-    expect(metaOf("shared one")).toContain("Shared with you");
-    expect(metaOf("odd one")).not.toContain("Shared with you");
+    expect(metaOf("shared one")).toContain("shared with you");
+    expect(metaOf("odd one")).not.toContain("shared with you");
     expect(metaOf("odd one")).not.toContain("something-newer");
   });
 });
