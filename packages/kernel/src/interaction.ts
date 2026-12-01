@@ -104,6 +104,12 @@ export interface InteractionState {
    */
   unfollowed?: string[];
   /**
+   * The newest message number when following began in this thread: 0 for a
+   * thread made since, the thread's count then for one made before (a
+   * journaled marker, `int-follow-start`). Absent until marked.
+   */
+  followFrom?: number;
+  /**
    * Who last anchored or re-anchored it, when that wasn't at creation: their
    * extension supplies the markup of the block it now sits on (round 2, S13).
    * Server-side only; never on the wire.
@@ -205,6 +211,11 @@ export interface InteractionCreateInput {
   batch?: MutationProgram;
   /** The creating client's correlation id (`interaction-create` / `variant-create` `nonce`). */
   nonce?: string;
+  /**
+   * 0 when made since following began (every create now says so); absent in a
+   * create journaled before it, which a later `int-follow-start` marks.
+   */
+  followFrom?: number;
 }
 
 export type CreateInteractionResult =
@@ -325,6 +336,7 @@ export function createInteraction(
     ...change,
     createdAt: now,
     ...(input.nonce !== undefined ? { createNonce: input.nonce } : {}),
+    ...(input.followFrom !== undefined ? { followFrom: input.followFrom } : {}),
   };
   return {
     ok: true,
@@ -471,6 +483,33 @@ export function markSeen(s: InteractionState, personId: string, upTo?: number): 
   const prev = s.seenUpTo?.[personId] ?? 0;
   if (to <= prev) return s;
   return { ...s, seenUpTo: { ...(s.seenUpTo ?? {}), [personId]: to } };
+}
+
+/**
+ * Following begins in a thread made before it: messages up to `upTo` reach
+ * people only by the rule they were written under. Only once; a thread made
+ * since has begun at 0.
+ */
+export function startFollowing(s: InteractionState, upTo: number): InteractionState {
+  if (s.followFrom !== undefined) return s;
+  return { ...s, followFrom: upTo };
+}
+
+/** A deleted person: what they saw and whether they followed go with them. */
+export function forgetPerson(s: InteractionState, personId: string): InteractionState {
+  const seen = s.seenUpTo !== undefined && personId in s.seenUpTo;
+  const off = (s.unfollowed ?? []).includes(personId);
+  if (!seen && !off) return s;
+  const { seenUpTo: _s, unfollowed: _u, ...rest } = s;
+  const seenUpTo = Object.fromEntries(
+    Object.entries(s.seenUpTo ?? {}).filter(([id]) => id !== personId),
+  );
+  const unfollowed = (s.unfollowed ?? []).filter((id) => id !== personId);
+  return {
+    ...rest,
+    ...(Object.keys(seenUpTo).length > 0 ? { seenUpTo } : {}),
+    ...(unfollowed.length > 0 ? { unfollowed } : {}),
+  };
 }
 
 /** The agent-work consequence of one appended message — shared by enqueue and replay. */
@@ -1347,6 +1386,10 @@ export type InteractionJournalEntry =
   | { k: "int-seen"; ts: number; id: string; personId: string; upTo: number }
   /** The person stopped following the thread, or followed it again (`setFollowing`). */
   | { k: "int-follow"; ts: number; id: string; personId: string; following: boolean }
+  /** Following began in a thread made before it (`startFollowing`). */
+  | { k: "int-follow-start"; ts: number; id: string; upTo: number }
+  /** A deleted person's seen mark and follow choice went (`forgetPerson`). */
+  | { k: "int-forget-person"; ts: number; id: string; personId: string }
   /** `requestedBy`: who the pick's agent work is for when not the picker (a guest's pick). */
   | { k: "int-pick"; ts: number; id: string; actorId: string; requestedBy?: string }
   /**
@@ -1393,6 +1436,8 @@ const INT_KINDS = new Set([
   "int-share-seen",
   "int-seen",
   "int-follow",
+  "int-follow-start",
+  "int-forget-person",
   "int-agent-request",
   "int-agent-take",
   "int-agent-release",
@@ -1445,6 +1490,12 @@ export function replayInteractions(
         break;
       case "int-follow":
         out.set(e.id, setFollowing(prev, e.personId, e.following).state);
+        break;
+      case "int-follow-start":
+        out.set(e.id, startFollowing(prev, e.upTo));
+        break;
+      case "int-forget-person":
+        out.set(e.id, forgetPerson(prev, e.personId));
         break;
       case "int-msg-edit":
         out.set(

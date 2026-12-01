@@ -138,6 +138,8 @@ export const InteractionsStateSchema = z.object({
    * Personal: built for each socket's own person, never anyone else's.
    */
   notFollowing: z.optional(z.array(z.uuid()).check(z.maxLength(LIMITS.MAX_INTERACTIONS_PER_STATE))),
+  /** The reader's follow state did not fit this frame: not known, never "followed". */
+  followUnknown: z.optional(z.boolean()),
 });
 export type InteractionsStateFrame = z.infer<typeof InteractionsStateSchema>;
 
@@ -227,6 +229,8 @@ export const NotifySchema = z.object({
   msgId: z.optional(bounded(LIMITS.MAX_ANCHOR_ID)),
   fromActorId: z.optional(bounded(LIMITS.MAX_ACTOR_ID)),
   agent: z.optional(z.boolean()),
+  /** What caused it, stable across repeats (the reason and the thread's place then). */
+  eventId: z.optional(bounded(LIMITS.MAX_TAG)),
 });
 export type Notify = z.infer<typeof NotifySchema>;
 

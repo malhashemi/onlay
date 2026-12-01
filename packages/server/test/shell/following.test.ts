@@ -41,6 +41,9 @@ describe("following a thread", () => {
     const id = ((await created.json()) as { interactionId: string }).interactionId;
     await reply(daniel, space, id, { text: "on it" });
     await reply(sara, space, id, { text: "me too" });
+    // Each has read what was there (a notice goes out when an Inbox entry appears).
+    await call(daniel, "GET", `/s/${space}/interaction/${id}`);
+    await call(sara, "GET", `/s/${space}/interaction/${id}`);
 
     const dSock = await openSpaceSocket(daniel, space);
     const sSock = await openSpaceSocket(sara, space);
@@ -84,7 +87,7 @@ describe("following a thread", () => {
     expect(await reasons(daniel, id)).toEqual(["thread-reply"]);
     // Daniel's page frames never carry Sara's choice.
     for (const f of dSock.frames.filter((x) => x.type === "interactions-state"))
-      expect(f.notFollowing).toBeUndefined();
+      expect(f.notFollowing ?? []).toEqual([]);
     dSock.ws.close();
     sSock.ws.close();
   });

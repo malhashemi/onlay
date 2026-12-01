@@ -384,6 +384,8 @@ describe("account deletion", () => {
         tint: owner.person.tint,
         member: false,
         guest: false,
+        // Deleted: the space drops their seen marks and follow choices.
+        deleted: true,
       },
     });
     expect(JSON.parse(wsLog[revoked]?.body ?? "{}")).toEqual({

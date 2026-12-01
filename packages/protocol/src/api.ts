@@ -317,6 +317,8 @@ export type WaitQuery = z.infer<typeof WaitQuerySchema>;
 export const InternalPersonSchema = z.extend(PersonSummarySchema, {
   member: z.boolean(),
   guest: z.optional(z.boolean()),
+  /** The account was deleted (this is its "Deleted person" tombstone). */
+  deleted: z.optional(z.literal(true)),
 });
 export type InternalPerson = z.infer<typeof InternalPersonSchema>;
 

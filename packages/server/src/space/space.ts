@@ -1,4 +1,4 @@
-import { shareWith, unshare } from "@onlay/kernel";
+import { forgetPerson, shareWith, startFollowing, unshare } from "@onlay/kernel";
 import {
   ACCESS_EPOCH_HEADER,
   CALLER_HEADER,
@@ -268,6 +268,15 @@ function applyAccess(
   wakeAllWaiters(rt);
 }
 
+/** A deleted person's seen marks and follow choices, journaled away from every thread. */
+function forgetDeleted(rt: Runtime, personId: string): void {
+  const now = rt.clock.now();
+  for (const s of [...rt.interactions.values()]) {
+    const next = forgetPerson(s, personId);
+    if (next !== s) commit(rt, { k: "int-forget-person", ts: now, id: s.id, personId }, next);
+  }
+}
+
 /** One interaction learns a share was added for (or removed from) this person. */
 function shareChanged(rt: Runtime, interactionId: string, personId: string, added: boolean): void {
   const prev = rt.interactions.get(interactionId);
@@ -496,15 +505,37 @@ async function internal(rt: Runtime, req: Request, path: string): Promise<Respon
     if (!controlApplies(rt, `person:${personId}`, epoch)) return json({ ok: true, stale: true });
     if ("person" in b) rt.people.set(b.person);
     else rt.people.remove(personId);
+    // Deleted: what they saw and whether they followed each thread go here too.
+    if ("person" in b && b.person.deleted === true) forgetDeleted(rt, personId);
     directoryChanged(rt);
     return json({ ok: true });
   }
   return notFound();
 }
 
+/**
+ * Following began after some threads were written: each thread from before
+ * it is marked once (`int-follow-start`, journaled, so replay agrees), and
+ * its older messages keep reaching people only by the rule they were written
+ * under. Threads made since carry their start from creation.
+ */
+function markFollowStart(rt: Runtime): void {
+  if (purged(rt)) return;
+  const now = rt.clock.now();
+  for (const s of [...rt.interactions.values()]) {
+    if (s.followFrom !== undefined) continue;
+    commit(
+      rt,
+      { k: "int-follow-start", ts: now, id: s.id, upTo: s.msgSeq },
+      startFollowing(s, s.msgSeq),
+    );
+  }
+}
+
 export function createSpace(deps: SpaceDeps): Space {
   const rt = createRuntime(deps);
   rt.revalidate = (sockets) => revalidate(rt, sockets);
+  markFollowStart(rt);
   return {
     runtime: rt,
     async fetch(req) {

@@ -82,7 +82,7 @@ describe("/ (one origin)", () => {
     expect(privacy).toContain("On every other site, nothing about the page is sent.");
     // What following a thread keeps for each person.
     expect(privacy).toContain(
-      "Following threads: when you last opened a thread, so new replies in followed threads clear from your Inbox, and whether you stopped following it.",
+      "Following threads: for each thread, the last message you have seen and whether you follow it, so new replies in followed threads clear from your Inbox once you have read them. Both are removed when you delete your account.",
     );
   });
 

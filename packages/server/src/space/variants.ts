@@ -174,6 +174,8 @@ export function createSetOp(
       ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
     },
     ...(input.manual !== undefined ? { requestAgent: false } : {}),
+    // Following begins with the thread.
+    followFrom: 0,
   };
   const created = createInteraction(create, now);
   if (!created.ok) return refuse("invalid", created.reason, "The Edit is incomplete.");

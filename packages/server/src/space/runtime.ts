@@ -963,7 +963,7 @@ export function directoryChanged(rt: Runtime): void {
 /**
  * A page's state frame for one reader: the frame shared by everyone with the
  * same access, plus which of its threads this reader stopped following (only
- * theirs, never anyone else's). Left out when it would not fit the frame.
+ * theirs, never anyone else's), or that it could not be said.
  */
 export function personalState(
   rt: Runtime,
@@ -973,11 +973,14 @@ export function personalState(
   const notFollowing: string[] = [];
   for (const snap of frame.interactions) {
     const s = rt.interactions.get(snap.id);
-    if (s?.participants.includes(personId) && !follows(s, personId)) notFollowing.push(s.id);
+    if (s && s.kind !== "ask" && s.participants.includes(personId) && !follows(s, personId))
+      notFollowing.push(s.id);
   }
-  if (notFollowing.length === 0) return frame;
+  // Said every time (an empty list too), so a reader knows this server says it.
   const out = { ...frame, notFollowing };
-  return JSON.stringify(out).length <= LIMITS.MAX_OUTBOUND_FRAME_CHARS ? out : frame;
+  if (JSON.stringify(out).length <= LIMITS.MAX_OUTBOUND_FRAME_CHARS) return out;
+  // Too large to say: not known, which the reader never takes for "followed".
+  return { ...frame, followUnknown: true };
 }
 
 /**
@@ -1003,33 +1006,81 @@ export function fanOutPersonal(rt: Runtime, personId: string, s: InteractionStat
 
 type Because = NonNullable<ReturnType<typeof needsActor>>;
 
+/** The message this mutation added (not a system note, not deleted), if any. */
+export function newVoicedMessage(
+  prev: InteractionState | undefined,
+  next: InteractionState,
+): InteractionState["thread"][number] | undefined {
+  if (next.thread.length <= (prev?.thread.length ?? 0)) return undefined;
+  const msg = next.thread.at(-1);
+  return msg && !msg.system && !msg.deleted ? msg : undefined;
+}
+
+/** How one notice says itself: the same words for the `notify` frame and web push. */
+export interface NoticeWords {
+  title: string;
+  body: string;
+  because: Because;
+  fromActorId: string;
+  msgId?: string;
+  agent?: true;
+  /** What caused it, stable across repeats: the extension announces each once. */
+  eventId: string;
+}
+
 /**
- * A new message reaches each person it is for (`to`, with their own reason)
- * as a `notify` frame on their extension's sockets that may see the thread,
- * worded by the one arrival rule (`arrivalHeadline`).
+ * A notice's words: a new message speaks as its writer; anything else (an
+ * Edit to verify, an Ask waiting or answered) as the person whose act it was.
  */
-export function sendArrival(
+export function noticeWords(
   rt: Runtime,
+  prev: InteractionState | undefined,
   s: InteractionState,
-  msg: InteractionState["thread"][number],
-  to: ReadonlyMap<string, Because>,
-): void {
-  const name = personSummary(rt, msg.authorId).name;
-  for (const [personId, because] of to) {
-    sendNotify(rt, s, {
-      title: arrivalHeadline({
-        because,
-        name,
-        kind: s.kind,
-        own: msg.agent === true && msg.authorId === personId,
-      }),
-      body: msg.body.text,
-      personIds: [personId],
+  personId: string,
+  because: Because,
+): NoticeWords {
+  const msg = newVoicedMessage(prev, s);
+  const answered = s.kind === "ask" && s.state === "answered";
+  const fromActorId = msg
+    ? msg.authorId
+    : answered
+      ? (s.ask?.answers.at(-1)?.actorId ?? s.authorId)
+      : s.authorId;
+  const own = msg
+    ? msg.agent === true && msg.authorId === personId
+    : because === "verify" || (because === "waiting-on" && !answered)
+      ? s.authorId === personId
+      : fromActorId === personId;
+  return {
+    title: arrivalHeadline({
       because,
-      msgId: msg.msgId,
-      fromActorId: msg.authorId,
-      ...(msg.agent ? { agent: true } : {}),
-    });
+      name: personSummary(rt, fromActorId).name,
+      kind: s.kind,
+      own,
+    }),
+    body: msg ? msg.body.text : rowText(s, false),
+    because,
+    fromActorId,
+    ...(msg ? { msgId: msg.msgId } : {}),
+    ...(msg?.agent ? { agent: true as const } : {}),
+    eventId: `${because}@${s.msgSeq}:${s.state}`,
+  };
+}
+
+/**
+ * Each notice (a person whose needs-you entry for this thread just appeared or
+ * changed reason) as a `notify` frame on that person's extension sockets that
+ * may see the thread.
+ */
+export function sendNotices(
+  rt: Runtime,
+  prev: InteractionState | undefined,
+  s: InteractionState,
+  notices: ReadonlyMap<string, Because>,
+): void {
+  for (const [personId, because] of notices) {
+    const w = noticeWords(rt, prev, s, personId, because);
+    sendNotify(rt, s, { ...w, personIds: [personId] });
   }
 }
 
@@ -1045,6 +1096,7 @@ export function sendNotify(
     msgId?: string;
     fromActorId?: string;
     agent?: true;
+    eventId?: string;
   },
 ): void {
   const targets = new Set(input.personIds);
@@ -1064,6 +1116,7 @@ export function sendNotify(
     ...(input.msgId !== undefined ? { msgId: input.msgId } : {}),
     ...(input.fromActorId !== undefined ? { fromActorId: input.fromActorId } : {}),
     ...(input.agent ? { agent: true } : {}),
+    ...(input.eventId !== undefined ? { eventId: input.eventId.slice(0, LIMITS.MAX_TAG) } : {}),
   };
   for (const { socket, a } of liveSockets(rt)) {
     if (a.caller.class !== "full") continue;

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { computeAttention, needsActor } from "./attention";
+import { computeAttention, needsActor, needsYouReason } from "./attention";
 import {
   addMessage,
   createInteraction,
   editMessage,
   encodeInteractionEntry,
   follows,
+  forgetPerson,
   type InteractionJournalEntry,
   type InteractionState,
   markSeen,
@@ -14,6 +15,7 @@ import {
   setChangeState,
   setFollowing,
   shareWith,
+  startFollowing,
 } from "./interaction";
 
 const T0 = 1_750_000_000_000;
@@ -31,6 +33,7 @@ function comment(authorId = "maya", tokens: string[] = []): InteractionState {
       anchor: { level: "page" },
       authorId,
       body: { text: "root", ...(tokens.length ? { tokens: tokens.map(mention) } : {}) },
+      followFrom: 0,
     },
     T0,
   );
@@ -93,6 +96,7 @@ describe("following a thread", () => {
         anchor: { level: "page" },
         authorId: "maya",
         change: { intent: "warmer" },
+        followFrom: 0,
       },
       T0,
     );
@@ -114,6 +118,7 @@ describe("following a thread", () => {
         anchor: { level: "page" },
         authorId: "maya",
         change: { intent: "warmer" },
+        followFrom: 0,
       },
       T0,
     );
@@ -136,6 +141,7 @@ describe("following a thread", () => {
         anchor: { level: "page" },
         authorId: "maya",
         change: { intent: "warmer" },
+        followFrom: 0,
       },
       T0,
     );
@@ -320,5 +326,178 @@ describe("attention lists and the journal", () => {
     live = markSeen(live, "daniel", 4);
     expect(live.unfollowed).toEqual(s.unfollowed);
     expect(live.seenUpTo).toEqual(s.seenUpTo);
+  });
+});
+
+/** A Comment journaled before following existed: Maya tags Daniel, Daniel answers, Sara answers, Maya writes again. */
+function preChangeJournal(): InteractionJournalEntry[] {
+  return [
+    {
+      k: "int-create",
+      ts: T0,
+      id: "c1",
+      kind: "comment",
+      url: URL_,
+      expectUrlPrefix: URL_,
+      anchor: { level: "page" },
+      authorId: "maya",
+      body: { text: "root", tokens: [mention("daniel")] },
+    },
+    {
+      k: "int-msg",
+      ts: T0 + 1,
+      id: "c1",
+      msg: { msgId: "m2", authorId: "daniel", body: { text: "a" }, ts: T0 + 1 },
+    },
+    {
+      k: "int-msg",
+      ts: T0 + 2,
+      id: "c1",
+      msg: { msgId: "m3", authorId: "sara", body: { text: "b" }, ts: T0 + 2 },
+    },
+    {
+      k: "int-msg",
+      ts: T0 + 3,
+      id: "c1",
+      msg: { msgId: "m4", authorId: "maya", body: { text: "c" }, ts: T0 + 3 },
+    },
+  ];
+}
+
+/** What a thread looked like when stored by the code before following (no `followFrom`). */
+function storedBefore(entries: InteractionJournalEntry[]): InteractionState {
+  const s = replayInteractions(entries.map(encodeInteractionEntry), MAX).get("c1");
+  if (!s) throw new Error("replay");
+  const { followFrom: _f, ...old } = s;
+  return old;
+}
+
+describe("threads from before following", () => {
+  test("nobody gains a row for an old message; what was owed under the old rule still is", () => {
+    const old = storedBefore(preChangeJournal());
+    // Not yet marked: nothing reaches Daniel or Sara.
+    expect(needsActor(old, "daniel")).toBeNull();
+    expect(needsActor(old, "sara")).toBeNull();
+    // Marked through its journal, the same.
+    const withMarker: InteractionJournalEntry[] = [
+      ...preChangeJournal(),
+      { k: "int-follow-start", ts: T0 + 9, id: "c1", upTo: 4 },
+    ];
+    const marked = replayInteractions(withMarker.map(encodeInteractionEntry), MAX).get("c1");
+    if (!marked) throw new Error("replay");
+    expect(marked.followFrom).toBe(4);
+    expect(needsActor(marked, "daniel")).toBeNull();
+    expect(needsActor(marked, "sara")).toBeNull();
+    expect(computeAttention([marked], "sara", T0 + 100, 1000).waiting).toEqual([]);
+    // The starter's debt under the old rule is still owed: Sara wrote after... no; Maya spoke last.
+    const owed = storedBefore(preChangeJournal().slice(0, 3));
+    expect(needsActor(startFollowing(owed, 3), "maya")).toBe("thread-reply");
+  });
+
+  test("a message after following began reaches every follower", () => {
+    let s = startFollowing(storedBefore(preChangeJournal()), 4);
+    s = say(s, "maya", "after");
+    expect(needsActor(s, "daniel")).toBe("thread-reply");
+    expect(needsActor(s, "sara")).toBe("thread-reply");
+  });
+
+  test("an Edit's old mention counts for no one; a new one does", () => {
+    const r = createInteraction(
+      {
+        id: "e9",
+        kind: "change",
+        url: URL_,
+        expectUrlPrefix: URL_,
+        anchor: { level: "page" },
+        authorId: "maya",
+        change: { intent: "warmer" },
+        followFrom: 0,
+      },
+      T0,
+    );
+    if (!r.ok) throw new Error("create");
+    const { followFrom: _f, ...old } = say(r.state, "maya", "@omar look", { tokens: ["omar"] });
+    expect(needsActor(startFollowing(old, old.msgSeq), "omar")).toBeNull();
+    const after = say(startFollowing(old, old.msgSeq), "maya", "@omar now", { tokens: ["omar"] });
+    expect(needsActor(after, "omar")).toBe("mentioned");
+  });
+
+  test("replaying a guest's own historical reply pays their share debt, as the live rule does", () => {
+    const entries: InteractionJournalEntry[] = [
+      ...preChangeJournal(),
+      { k: "int-share-add", ts: T0 + 5, id: "c1", personId: "guest" },
+      {
+        k: "int-msg",
+        ts: T0 + 6,
+        id: "c1",
+        msg: { msgId: "m5", authorId: "guest", body: { text: "hi" }, ts: T0 + 6 },
+      },
+    ];
+    const s = replayInteractions(entries.map(encodeInteractionEntry), MAX).get("c1");
+    expect(s?.shareUnseen).toBeUndefined();
+    expect(needsActor(s as InteractionState, "guest")).not.toBe("shared");
+  });
+});
+
+describe("what one person saw or follows is theirs alone", () => {
+  test("another person's seen mark never moves a row in someone else's lists", () => {
+    let s = say(tested(), "maya", "one more");
+    const before = computeAttention([s], "daniel", T0 + 100, 1000);
+    s = markSeen(s, "sara");
+    const after = computeAttention([s], "daniel", T0 + 100, 1000);
+    expect(after.needsYou.map((r) => r.because)).toEqual(before.needsYou.map((r) => r.because));
+    // Daniel's own debt aside, his waiting list is the same whatever Sara did.
+    const d1 = computeAttention(
+      [markSeen(say(tested(), "maya", "x"), "daniel")],
+      "daniel",
+      T0,
+      1000,
+    );
+    const d2 = computeAttention(
+      [markSeen(markSeen(say(tested(), "maya", "x"), "daniel"), "sara")],
+      "daniel",
+      T0,
+      1000,
+    );
+    expect(d2.waiting.map((r) => r.because)).toEqual(d1.waiting.map((r) => r.because));
+    const d3 = computeAttention(
+      [setFollowing(markSeen(say(tested(), "maya", "x"), "daniel"), "sara", false).state],
+      "daniel",
+      T0,
+      1000,
+    );
+    expect(d3.waiting.map((r) => r.because)).toEqual(d1.waiting.map((r) => r.because));
+  });
+
+  test("a deleted person's seen mark and follow choice go", () => {
+    let s = setFollowing(markSeen(say(tested(), "maya", "x"), "sara"), "daniel", false).state;
+    s = forgetPerson(forgetPerson(s, "sara"), "daniel");
+    expect(s.seenUpTo).toBeUndefined();
+    expect(s.unfollowed).toBeUndefined();
+  });
+});
+
+describe("the needs-you entry a notice follows", () => {
+  test("pending agent work waits on the agent; a mention still needs them", () => {
+    const r = createInteraction(
+      {
+        id: "c7",
+        kind: "comment",
+        url: URL_,
+        expectUrlPrefix: URL_,
+        anchor: { level: "page" },
+        authorId: "maya",
+        body: { text: "@agent shorter?", tokens: [{ t: "agent" }] },
+        member: true,
+        followFrom: 0,
+      },
+      T0,
+    );
+    if (!r.ok) throw new Error("create");
+    let s = say(r.state, "sara", "hmm");
+    expect(needsActor(s, "maya")).toBe("thread-reply");
+    expect(needsYouReason(s, "maya", T0 + 10)).toBeNull();
+    s = say(s, "sara", "@maya?", { tokens: ["maya"] });
+    expect(needsYouReason(s, "maya", T0 + 10)).toBe("mentioned");
   });
 });

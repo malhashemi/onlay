@@ -220,7 +220,7 @@ export function privacyPage(): Page {
 <ul>
 <li>Your account: your email address, your name, and your profile picture: the one from your sign-in provider, or one you choose.</li>
 <li>What you write: messages, replies, reactions, and edits in threads, and who wrote them. Messages an agent writes for you are marked as written by an agent.</li>
-<li>Following threads: when you last opened a thread, so new replies in followed threads clear from your Inbox, and whether you stopped following it.</li>
+<li>Following threads: for each thread, the last message you have seen and whether you follow it, so new replies in followed threads clear from your Inbox once you have read them. Both are removed when you delete your account.</li>
 <li>Page content you attach to a thread: the markup of the block or page a thread is about, and screenshots of it.</li>
 <li>Files you attach to a thread.</li>
 <li>Sign-in records: hashed session and extension tokens, so you stay signed in.</li>

@@ -241,17 +241,27 @@ function getInteraction(rt: Runtime, caller: Caller, id: string, peek: boolean):
   return json({
     ok: true,
     interaction: toSnapshot(rt, s, rt.captureStore.listForInteraction(id)),
-    seq: rt.journal.lastSeq("interaction", id),
+    // The cursor a wait continues from: never moved by what one person saw or follows.
+    seq: rt.journal.lastSeqExcept("interaction", id, PERSONAL_EVENTS),
     ...(kept ? { kept } : {}),
-    // Whether the reader follows it, for someone who took part (theirs alone).
-    ...(s.participants.includes(caller.personId) ? { following: follows(s, caller.personId) } : {}),
+    // Whether the reader follows it, for someone who took part (theirs alone; never an Ask).
+    ...(s.kind !== "ask" && s.participants.includes(caller.personId)
+      ? { following: follows(s, caller.personId) }
+      : {}),
   });
 }
 
 /* ── wait ─────────────────────────────────────────────────────────── */
 
 /** Journal kinds that are one person's own (what they saw, whether they follow). */
-const PERSONAL_EVENTS = new Set(["int-share-seen", "int-seen", "int-follow"]);
+const PERSONAL_EVENTS: ReadonlySet<string> = new Set([
+  "int-share-seen",
+  "int-seen",
+  "int-follow",
+  "int-forget-person",
+  // The space's own bookkeeping, which no reader acts on.
+  "int-follow-start",
+]);
 
 /** Outstanding waits one person may hold in a space; the next is `rate_limited`. */
 const MAX_WAITS_PER_PERSON = 4;
@@ -755,9 +765,11 @@ const routes: Route[] = [
     pattern: new RegExp(`^/interaction/${ID}/seen$`),
     methods: {
       POST: async (rt, caller, req, [id = ""]) => {
+        // Checked again once the body is read: as the caller stands then.
+        const startedAt = rt.clock.now();
         const b = await optionalBody(req, SeenBody, BODY.small);
         if (b instanceof Response) return b;
-        return ok(seenOp(rt, caller, id, b.upTo), () => ({ interactionId: id }));
+        return ok(seenOp(rt, caller, id, b.upTo, startedAt), () => ({ interactionId: id }));
       },
     },
   },
@@ -766,9 +778,11 @@ const routes: Route[] = [
     pattern: new RegExp(`^/interaction/${ID}/follow$`),
     methods: {
       POST: async (rt, caller, req, [id = ""]) => {
+        // Checked again once the body is read: as the caller stands then.
+        const startedAt = rt.clock.now();
         const b = await parseBody(req, FollowBody, BODY.small);
         if (b instanceof Response) return b;
-        return ok(followOp(rt, caller, id, b.following), ({ following }) => ({
+        return ok(followOp(rt, caller, id, b.following, startedAt), ({ following }) => ({
           interactionId: id,
           following,
         }));

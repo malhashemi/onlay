@@ -14,6 +14,7 @@ export {
   type AttentionSets,
   computeAttention,
   needsActor,
+  needsYouReason,
 } from "./attention";
 export {
   type AddBatchResult,
@@ -42,6 +43,7 @@ export {
   effectiveAgentWork,
   encodeInteractionEntry,
   follows,
+  forgetPerson,
   fulfillResnap,
   heldByOther,
   type InteractionCreateInput,
@@ -78,6 +80,7 @@ export {
   setWaitingOn,
   shareSeen,
   shareWith,
+  startFollowing,
   supersedeAsk,
   type TakeAgentWorkResult,
   takeAgentWork,

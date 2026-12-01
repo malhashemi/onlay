@@ -21,7 +21,7 @@ import {
   markSeen,
   messageByClientId,
   msgNumber,
-  needsActor,
+  needsYouReason,
   react,
   releaseAgentWork,
   reopenInteraction,
@@ -55,12 +55,13 @@ import {
 import { pushOnMutation } from "./push";
 import {
   canSee,
+  credentialRevokedHere,
   fanOut,
   fanOutPersonal,
   fanOutVariantState,
+  newVoicedMessage,
   type Runtime,
-  sendArrival,
-  sendNotify,
+  sendNotices,
 } from "./runtime";
 
 /**
@@ -245,60 +246,45 @@ export function systemNote(rt: Runtime, s: InteractionState, text: string): Inte
   return commit(rt, { k: "int-msg", ts: now, id: s.id, msg: r.msg }, r.state);
 }
 
-/** The one post-mutation choke point: per-socket fan-out, waits, push. */
+/** The one post-mutation choke point: per-socket fan-out, waits, notices, push. */
 export function afterMutation(
   rt: Runtime,
   prev: InteractionState | undefined,
   next: InteractionState,
 ): void {
   fanOut(rt, prev, next);
-  const arrival = arrivalOf(prev, next);
-  if (arrival) sendArrival(rt, next, arrival.msg, arrival.to);
-  pushOnMutation(rt, prev, next, arrival?.to);
-}
-
-/** A new message and who it reaches, with each person's reason. */
-interface Arrival {
-  msg: InteractionState["thread"][number];
-  to: Map<string, NonNullable<ReturnType<typeof needsActor>>>;
+  const notices = noticesOf(prev, next, rt.clock.now());
+  if (notices.size > 0) sendNotices(rt, prev, next, notices);
+  pushOnMutation(rt, prev, next, notices);
 }
 
 /**
- * The message this mutation added to a Comment's or Edit's thread (not a
- * system note, not on an Ask), and who it reaches: everyone it now needs who
- * follows the thread, is mentioned in it, or is needed only now, never the
- * person who wrote it
- * (their own agent's message does reach them). Visibility is the sender's.
+ * Who is told of this mutation, and why: exactly the people whose needs-you
+ * entry for the thread just appeared or changed reason (the card and the
+ * Inbox agree), each with that reason; never the person who wrote the new
+ * message (their own agent's message can reach them).
  */
-function arrivalOf(prev: InteractionState | undefined, next: InteractionState): Arrival | null {
-  if (next.kind === "ask") return null;
-  if (next.thread.length <= (prev?.thread.length ?? 0)) return null;
-  const msg = next.thread.at(-1);
-  if (!msg || msg.system || msg.deleted) return null;
-  const mentioned = new Set(
-    (msg.body.tokens ?? []).flatMap((t) => (t.t === "actor" ? [t.actorId] : [])),
-  );
-  const people = new Set([...next.participants, ...next.waitingOn, ...(next.sharedWith ?? [])]);
-  const to: Arrival["to"] = new Map();
+function noticesOf(
+  prev: InteractionState | undefined,
+  next: InteractionState,
+  now: number,
+): Map<string, NonNullable<ReturnType<typeof needsYouReason>>> {
+  const msg = newVoicedMessage(prev, next);
+  const people = new Set([
+    ...next.participants,
+    ...next.waitingOn,
+    ...(next.sharedWith ?? []),
+    ...(next.agentWork ? [next.agentWork.requestedBy] : []),
+  ]);
+  const out = new Map<string, NonNullable<ReturnType<typeof needsYouReason>>>();
   for (const id of people) {
-    if (id === msg.authorId && !msg.agent) continue;
-    const because = needsActor(next, id);
-    if (!because) continue;
-    // Someone who stopped following still hears what newly needs them (an
-    // agent's answer to what they asked), but not every new reply.
-    const newlyNeeded = !prev || !needsActor(prev, id);
-    if (!follows(next, id) && !mentioned.has(id) && !newlyNeeded) continue;
-    // Said as what this message is to them: a mention, their agent's answer, or a reply.
-    to.set(
-      id,
-      because === "mentioned" && mentioned.has(id)
-        ? "mentioned"
-        : because === "agent-answered"
-          ? "agent-answered"
-          : "thread-reply",
-    );
+    if (msg && id === msg.authorId && !msg.agent) continue;
+    const after = needsYouReason(next, id, now);
+    if (!after) continue;
+    const before = prev ? needsYouReason(prev, id, now) : null;
+    if (after !== before) out.set(id, after);
   }
-  return to.size > 0 ? { msg, to } : null;
+  return out;
 }
 
 /* ── creation ─────────────────────────────────────────────────────── */
@@ -400,6 +386,8 @@ export function createOp(
     ...(input.body ? { body: checkedSpans(rt, caller, input.body) } : {}),
     ...(input.ask ? { ask: input.ask } : {}),
     ...(change ? { change } : {}),
+    // Following begins with the thread.
+    followFrom: 0,
     // A tray Edit asks for an agent when its batch is sent, not before.
     ...(change?.method === "manual-batch" ? { requestAgent: false } : {}),
   };
@@ -407,13 +395,6 @@ export function createOp(
   if (!created.ok) return refuse("invalid", created.reason, "The interaction is incomplete.");
   const state = commit(rt, { k: "int-create", ts: now, ...entry }, created.state);
   afterMutation(rt, undefined, state);
-  if (state.kind === "ask" && state.ask) {
-    sendNotify(rt, state, {
-      title: state.ask.question,
-      body: state.ask.context,
-      personIds: state.waitingOn,
-    });
-  }
   return { ok: true, state };
 }
 
@@ -603,24 +584,48 @@ export function reactOp(
 /* ── following and seen: each person's own, never their agent's ─────── */
 
 /**
- * The person saw the thread (up to `upTo`, else all of it): their own act
- * from the extension or the web app. Pays a "shared with you" debt too. Only
- * that person's sockets hear of it; nothing is broadcast.
+ * The caller as they stand now, for a write whose body took a while to read
+ * (`startedAt`, before it was read): a credential signed out meanwhile is
+ * refused, and access changed meanwhile is the new access.
+ */
+function stillAdmitted(
+  rt: Runtime,
+  caller: Caller,
+  startedAt: number | undefined,
+): Caller | (Refusal & { ok: false }) {
+  if (credentialRevokedHere(rt, caller))
+    return refuse("sign_in_required", "credential-revoked", "You were signed out. Sign in again.");
+  const update = rt.accessUpdates.get(caller.personId);
+  if (startedAt === undefined || !update || update.at < startedAt) return caller;
+  return update.access === null ? NOT_FOUND : { ...caller, access: update.access };
+}
+
+/**
+ * The person saw the thread up to `upTo` (a message of it, not deleted), else
+ * all of it: their own act from the extension or the web app. Pays a "shared
+ * with you" debt too. Only that person's sockets hear of it; nothing is
+ * broadcast.
  */
 export function seenOp(
   rt: Runtime,
-  caller: Caller,
+  caller0: Caller,
   id: string,
   upTo?: string,
+  startedAt?: number,
 ): Outcome<{ state: InteractionState }> {
-  if (caller.class === "agent") return forbidden("agent");
+  if (caller0.class === "agent") return forbidden("agent");
+  const caller = stillAdmitted(rt, caller0, startedAt);
+  if ("ok" in caller) return caller;
   const g = visible(rt, caller, id);
   if (!g.ok) return g;
+  const target = upTo === undefined ? undefined : g.s.thread.find((m) => m.msgId === upTo);
+  if (upTo !== undefined && (!target || target.deleted))
+    return refuse("not_found", "unknown-message", "No such message.");
   const state = markSeenBy(
     rt,
     caller.personId,
     g.s,
-    upTo === undefined ? undefined : msgNumber({ msgId: upTo }),
+    target === undefined ? undefined : msgNumber(target),
   );
   return { ok: true, state };
 }
@@ -654,13 +659,18 @@ export function markSeenBy(
  */
 export function followOp(
   rt: Runtime,
-  caller: Caller,
+  caller0: Caller,
   id: string,
   following: boolean,
+  startedAt?: number,
 ): Outcome<{ state: InteractionState; following: boolean }> {
-  if (caller.class === "agent") return forbidden("agent");
+  if (caller0.class === "agent") return forbidden("agent");
+  const caller = stillAdmitted(rt, caller0, startedAt);
+  if ("ok" in caller) return caller;
   const g = visible(rt, caller, id);
   if (!g.ok) return g;
+  // An Ask's attention is its own: it is not followed.
+  if (g.s.kind === "ask") return conflict("not-followable", "An Ask isn't followed.");
   const r = setFollowing(g.s, caller.personId, following);
   if (!r.ok)
     return conflict("not-participant", "Only people taking part in a thread can follow it.");
@@ -764,13 +774,6 @@ export function reopenOp(
   );
   state = systemNote(rt, state, "Reopened");
   afterMutation(rt, g.s, state);
-  if (state.kind === "ask" && state.ask) {
-    sendNotify(rt, state, {
-      title: state.ask.question,
-      body: state.ask.context,
-      personIds: state.waitingOn,
-    });
-  }
   return { ok: true, state, changed: true };
 }
 
@@ -841,13 +844,6 @@ function toVerifying(rt: Runtime, s: InteractionState): InteractionState {
   if (!r.changed) return s;
   let state = commit(rt, { k: "int-state", ts: now, id: s.id, state: "verifying" }, r.state);
   state = systemNote(rt, state, "Edit ready to verify");
-  sendNotify(rt, state, {
-    title: arrivalHeadline({ because: "verify", name: "", kind: state.kind, own: true }),
-    body: state.change?.intent ?? "",
-    personIds: [state.authorId],
-    because: "verify",
-    fromActorId: state.authorId,
-  });
   return state;
 }
 

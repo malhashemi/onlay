@@ -215,6 +215,8 @@ export interface Journal {
   eventsFor(entity: EventEntity, entityId: string): string[];
   /** The newest sequence number for an entity, or 0. */
   lastSeq(entity: EventEntity, entityId: string): number;
+  /** The newest event's sequence number among those not of the given kinds. */
+  lastSeqExcept(entity: EventEntity, entityId: string, kinds: ReadonlySet<string>): number;
   /** Events for an entity after `since`, oldest first. */
   since(
     entity: EventEntity,
@@ -251,6 +253,18 @@ export function makeJournal(db: Db): Journal {
         "SELECT MAX(seq) AS seq FROM events WHERE entity = ? AND entity_id = ?",
         entity,
         entityId,
+      );
+      return Number(row?.seq ?? 0);
+    },
+    lastSeqExcept(entity, entityId, kinds) {
+      const skip = [...kinds];
+      const row = db.get<{ seq: number | null }>(
+        `SELECT MAX(seq) AS seq FROM events WHERE entity = ? AND entity_id = ?${
+          skip.length > 0 ? ` AND k NOT IN (${skip.map(() => "?").join(", ")})` : ""
+        }`,
+        entity,
+        entityId,
+        ...skip,
       );
       return Number(row?.seq ?? 0);
     },

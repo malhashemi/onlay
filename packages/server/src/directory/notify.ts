@@ -485,7 +485,12 @@ async function sendPerson(
   // their past messages read as it everywhere (R3-S8).
   if (row && row.deleted_at !== null) {
     const tombstone: InternalPersonRequest = {
-      person: { ...summaryOf({ ...row, picture_key: null }), member: false, guest: false },
+      person: {
+        ...summaryOf({ ...row, picture_key: null }),
+        member: false,
+        guest: false,
+        deleted: true,
+      },
     };
     await control(env, spaceId, "POST", "/internal/person", epoch, tombstone, signal);
     return;
