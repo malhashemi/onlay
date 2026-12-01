@@ -38,11 +38,14 @@ function banner(kind: string, text: string): HTMLElement {
 }
 
 /** No extension answered on this desktop Chromium browser (S-3): one quiet
- *  line with the way to install it, and × to dismiss it for good here. */
+ *  line with the way to add it (the Chrome Web Store listing), and × to
+ *  dismiss it for good here. */
 export function extensionHintBanner(installUrl: string, onDismiss: () => void): HTMLElement {
   const b = banner("extension", "Comment on and edit live pages with the extension.");
-  const link = el("a", "banner-link", "Install the extension");
+  const link = el("a", "banner-link", "Add to Chrome");
   link.href = installUrl;
+  link.target = "_blank";
+  link.rel = "noopener";
   const close = button("banner-dismiss", "×", () => {
     b.remove();
     onDismiss();

@@ -267,6 +267,16 @@ button {
   margin-right: 7px;
   opacity: 0.6;
 }
+.row .meta .reason {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--kind-ask);
+}
+.row .meta .reason svg {
+  width: 13px;
+  height: 13px;
+}
 .row .meta .wait {
   margin-left: auto;
   flex: none;

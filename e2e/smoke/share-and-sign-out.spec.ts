@@ -48,7 +48,7 @@ test("a share reaches the guest's Inbox unprompted; signing out everywhere cuts 
   const guest = await webPerson(dee);
   const row = inboxRow(guest.page, "Is this the launch price?");
   await expect(row).toBeVisible();
-  await expect(row.getByText("Shared with you")).toBeVisible();
+  await expect(row.getByRole("img", { name: "shared with you" })).toBeVisible();
 
   // Ada signs out everywhere from the web app; her extension, still open on
   // the page, is cut off and its launcher says so.

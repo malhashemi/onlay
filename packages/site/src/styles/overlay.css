@@ -468,6 +468,17 @@ p {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Why a row needs the visitor: the product's reason icon, in the attention colour. */
+.reason-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--amber);
+}
+.reason-icon .icon {
+  width: 13px;
+  height: 13px;
+}
 .q-away {
   color: var(--text-mute);
   font-size: 10px;

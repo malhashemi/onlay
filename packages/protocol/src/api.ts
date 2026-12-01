@@ -317,6 +317,8 @@ export type WaitQuery = z.infer<typeof WaitQuerySchema>;
 export const InternalPersonSchema = z.extend(PersonSummarySchema, {
   member: z.boolean(),
   guest: z.optional(z.boolean()),
+  /** The account was deleted (this is its "Deleted person" tombstone). */
+  deleted: z.optional(z.literal(true)),
 });
 export type InternalPerson = z.infer<typeof InternalPersonSchema>;
 
@@ -364,3 +366,7 @@ export type InternalCredentialRevokedRequest = z.infer<
  * without it).
  */
 export const PEEK_PARAM = "peek";
+
+/** The extension's public Chrome Web Store listing: the main way to install it. */
+export const CHROME_WEB_STORE_URL =
+  "https://chromewebstore.google.com/detail/ifolhmiajgkaecdfghbnkchpeibajnbj";

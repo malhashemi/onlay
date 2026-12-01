@@ -135,7 +135,14 @@ export const PICK_HINTS = {
 
 /** launcher.ts */
 export const LAUNCHER = {
-  label: "Onlay — open your Inbox",
+  label: "Onlay, open your Inbox",
+  /** The orb's name with what needs the visitor (the extension's `launcherLabel`). */
+  labelWith: (n: number) =>
+    n <= 0
+      ? "Onlay, open your Inbox"
+      : n === 1
+        ? "Onlay, 1 needs you, open your Inbox"
+        : `Onlay, ${n} need you, open your Inbox`,
   title: "Onlay · connected — click for your Inbox · drag to move · double-click resets",
   editsShown: (n: number) => (n === 1 ? "1 edit shown" : `${n} edits shown`),
   forAgent: (n: number) => `${n} for agent`,

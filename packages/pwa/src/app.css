@@ -1636,6 +1636,17 @@ textarea.field {
 .space-filter {
   flex-wrap: wrap;
 }
+/* Why a thread needs its reader: an icon in the needs-you chip's colour, named by its words. */
+.reason-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--kind-ask-strong);
+}
+.because {
+  display: inline-flex;
+  align-items: center;
+}
 /* Agent work rides the state chip's muted tone; mono so it reads as status. */
 .state-chip.agent-work {
   font-family: var(--mono);

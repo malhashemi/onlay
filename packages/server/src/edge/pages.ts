@@ -4,6 +4,7 @@
  * colors, no external resources; scripts only by nonce. (The landing page at
  * `/` is the site's own build: src/edge/landing.ts.)
  */
+import { CHROME_WEB_STORE_URL } from "@onlay/protocol";
 import { base64url, randomBytes } from "../directory/crypto";
 import type { Links } from "./hosts";
 
@@ -174,28 +175,32 @@ export function errorPage(
 }
 
 /**
- * `/install`: how to install the extension from the download, and how to
- * update it. Static: the only value in it is the deployed extension version.
+ * `/install`: add the extension from the Chrome Web Store, or install the
+ * unpacked build from the download and update it. Static: the only value in
+ * it is the deployed extension version.
  */
 export function installPage(version: string | undefined, links: Links = ONE_ORIGIN): Page {
   const latest = version ? `<p class="muted">Latest version: ${escapeHtml(version)}</p>` : "";
   return page(
     "Install Onlay",
     `<h1>Install the Onlay extension</h1>
-<p>Onlay runs in Chrome, Edge, Brave, and other Chromium browsers. It isn't in the Chrome Web Store yet, so you install it from a download. It takes about a minute.</p>
-<p><a class="button" href="/download/onlay-extension.zip">Download Onlay</a></p>
+<p>Onlay runs in Chrome, Edge, Brave, and other Chromium browsers. Add it from the Chrome Web Store for automatic updates.</p>
+<p><a class="button" href="${CHROME_WEB_STORE_URL}">Add to Chrome</a></p>
+<p>After adding it, pin Onlay in your toolbar, click the Onlay button, and choose Sign in.</p>
+<h2>Install the unpacked build</h2>
+<p>For development or manual installs, download onlay-extension.zip and load it in Developer mode.</p>
+<p><a href="/download/onlay-extension.zip">Download onlay-extension.zip</a></p>
 ${latest}
-<h2>Install</h2>
 <ol>
-<li>Click <strong>Download Onlay</strong> above and unzip <code>onlay-extension.zip</code>. Move the unzipped folder somewhere it can stay, such as your Documents folder, because your browser runs Onlay from it.</li>
+<li>Unzip <code>onlay-extension.zip</code> and move the folder somewhere it can stay, such as your Documents folder, because your browser runs Onlay from it.</li>
 <li>Open a new tab, type or paste <code>chrome://extensions</code> into the address bar, and press Enter. Web pages can't link there.</li>
 <li>Turn on <strong>Developer mode</strong> (top right in Chrome).</li>
 <li>Click <strong>Load unpacked</strong> and select the unzipped Onlay folder, not the <code>.zip</code> file.</li>
 <li>Pin Onlay: click the puzzle-piece icon at the top right of your browser, then click the pin next to Onlay.</li>
 <li>Click the Onlay button in your toolbar, then click <strong>Sign in</strong>.</li>
 </ol>
-<h2>Update</h2>
-<p>Installed this way, Onlay doesn't update itself. When a newer version is out, clicking the Onlay button in your toolbar shows a note.</p>
+<h2>Update the unpacked build</h2>
+<p>Store installs update on their own. An unpacked install does not: when a newer version is out, clicking the Onlay button in your toolbar shows a note.</p>
 <ol>
 <li>Download <code>onlay-extension.zip</code> again and unzip it.</li>
 <li>Copy the files from the new folder into your existing Onlay folder, replacing the old ones.</li>
@@ -215,6 +220,7 @@ export function privacyPage(): Page {
 <ul>
 <li>Your account: your email address, your name, and your profile picture: the one from your sign-in provider, or one you choose.</li>
 <li>What you write: messages, replies, reactions, and edits in threads, and who wrote them. Messages an agent writes for you are marked as written by an agent.</li>
+<li>Following threads: for each thread, the last message you have seen and whether you follow it, so new replies in followed threads clear from your Inbox once you have read them. Both are removed when you leave a space or delete your account.</li>
 <li>Page content you attach to a thread: the markup of the block or page a thread is about, and screenshots of it.</li>
 <li>Files you attach to a thread.</li>
 <li>Sign-in records: hashed session and extension tokens, so you stay signed in.</li>

@@ -35,6 +35,7 @@ import {
   canFollowThrough,
   captureResidueLine,
   chipState,
+  FOLLOW_COPY,
   hostOf,
   humanBytes,
   indexAttention,
@@ -58,6 +59,7 @@ import { offlineBanner } from "../components/banner";
 import { kindChip, stakesDot, stateChip } from "../components/chip";
 import { type CompareCard, compareCard } from "../components/compare-card";
 import { type Composer, composer, serializeWire, wireForEditing } from "../components/composer";
+import { reasonGlyph } from "../components/glyphs";
 import { fencedText, renderRichText } from "../components/rich-text";
 import { failureToast, toast } from "../components/toast";
 import {
@@ -269,6 +271,8 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
    */
   let attention: AttentionIndex | null = null;
   let attentionSeeded = false;
+  /** Whether the reader follows this thread (their own read says; undefined: not theirs to follow). */
+  let following: boolean | undefined;
   const needsMe = (s: RawInteractionSnapshot): boolean => needsReader(s, me, attention);
 
   /**
@@ -291,6 +295,9 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
             .querySelector(".detail-chips > .state-chip:not(.agent-work)")
             ?.replaceWith(stateChip(chipState(lastSnap.state, needsMe(lastSnap))));
         }
+        // The reason beside it follows the Inbox too, in place.
+        const reasonChip = body.querySelector<HTMLElement>(".detail-chips > .because");
+        if (reasonChip) paintReason(reasonChip);
         return !res.fromCache;
       },
       () => false,
@@ -299,7 +306,8 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
 
   async function load(): Promise<boolean> {
     const [res] = await Promise.all([
-      api.interaction(ctx.client, spaceId, id),
+      // Read while the tab is hidden, it is not the person seeing it.
+      api.interaction(ctx.client, spaceId, id, { peek: document.visibilityState !== "visible" }),
       ctx.loadPeople(spaceId),
       loadShares(),
       attentionSeeded
@@ -367,6 +375,7 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
       if (offline) body.append(offlineBanner(res.syncedAt));
       lastSnap = res.data.interaction;
       kept = res.data.kept ?? null;
+      following = res.data.following;
       render(res.data.interaction);
     });
     return live;
@@ -395,6 +404,10 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
     const chips = el("div", "detail-chips");
     chips.append(kindChip(s.kind, kindLabel(s.kind)));
     chips.append(stateChip(chipState(s.state, waits)));
+    // Why it needs the reader, as their Inbox says it: an icon named by its words.
+    const reasonChip = el("span", "because");
+    paintReason(reasonChip);
+    chips.append(reasonChip);
     const dot = stakesDot(s.ask?.stakes);
     if (dot) chips.append(dot);
     if (s.agentWork) {
@@ -403,6 +416,9 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
       chips.append(work);
     }
     chips.append(el("span", "detail-age", age(s.createdAt)));
+    // Unfollow / Follow: the reader's own choice (members and guests who took part).
+    const followBtn = followControl(s);
+    if (followBtn) chips.append(followBtn);
     // A guest neither resolves nor reopens.
     if (can.resolve && isLive(s.state)) {
       const resolveBtn = button("resolve-pill", "Resolve", () => void doResolve());
@@ -475,6 +491,40 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
 
     // ── share: members hand this one thread to an outside email ──
     if (can.share) body.append(shareSection());
+  }
+
+  /** The reason chip's words, from the reader's Inbox; hidden when there is none. */
+  function paintReason(chip: HTMLElement): void {
+    clear(chip);
+    const mark = reasonGlyph(attention?.get(id)?.because);
+    if (mark) chip.append(mark);
+    chip.hidden = mark === null;
+  }
+
+  /** The follow control, once the reader's own read said whether they follow. */
+  function followControl(s: RawInteractionSnapshot): HTMLButtonElement | null {
+    if (following === undefined) return null;
+    const on = following;
+    const label = on ? FOLLOW_COPY.unfollow : FOLLOW_COPY.follow;
+    const description = on ? FOLLOW_COPY.unfollowTitle : FOLLOW_COPY.followTitle;
+    const btn = button("resolve-pill follow-pill", label, () => {
+      btn.disabled = true;
+      void api.follow(ctx.client, spaceId, s.id, !on).then((res) => {
+        if (disposed) return;
+        btn.disabled = false;
+        if (!res.ok) {
+          toast(FOLLOW_COPY.failed);
+          return;
+        }
+        following = res.data.following;
+        toast(following ? FOLLOW_COPY.following : FOLLOW_COPY.unfollowed);
+        repaint();
+      });
+    });
+    btn.title = description;
+    btn.setAttribute("aria-description", description);
+    disableOffline(btn);
+    return btn;
   }
 
   /** Copy for agent (spec §9), the "changed since copied" marker, and the

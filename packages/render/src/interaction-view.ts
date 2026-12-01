@@ -177,12 +177,86 @@ export function askIsOpen(s: Snapshot): boolean {
  * client mirrors: the extension duty surface (`overlay/resnap-model`), the PWA
  * fresh-look button, and — enforced server-side — the kernel's `requestResnap`
  * (which inlines the same level test, being unable to import render). */
+/** The follow control's words, the same in both clients (the copywriter's, verbatim). */
+export const FOLLOW_COPY = {
+  unfollow: "Unfollow",
+  unfollowTitle: "Stop following new replies in this thread. Mentions still reach you.",
+  unfollowed: "Unfollowed. Mentions still reach you.",
+  follow: "Follow",
+  followTitle: "Follow this thread for new replies. Mentions still reach you while unfollowed.",
+  following: "Following. New replies appear in your Inbox.",
+  failed: "Following didn't change. Try again.",
+} as const;
+
+/** Each reason a thread needs its reader, in the words both clients show (the copywriter's). */
+const BECAUSE_LABELS: Readonly<Record<string, string>> = {
+  "thread-reply": "new reply",
+  mentioned: "mentioned you",
+  shared: "shared with you",
+  verify: "ready to verify",
+  "agent-answered": "agent answered",
+  "waiting-on": "waiting on you",
+};
+
 /**
- * The Inbox row's reason, in words both clients show beside the row; null for
- * no reason or one this build does not know (the row shows nothing extra).
+ * Why a thread needs its reader, in words both clients show beside an Inbox
+ * row and in a thread's header; null for no reason, `waiting-on-agent` (its
+ * agent-work label says it) or one this build does not know.
  */
 export function becauseLabel(because: unknown): string | null {
-  return because === "shared" ? "Shared with you" : null;
+  return typeof because === "string" ? (BECAUSE_LABELS[because] ?? null) : null;
+}
+
+/**
+ * Each reason's icon: Lucide geometry (ISC; `at-sign` also Feather's, MIT;
+ * THIRD-PARTY-NOTICES.md), as 24×24 stroke paths every client draws with
+ * `currentColor` through the SVG API. Circles, rects and lines are written as
+ * paths so one shape list serves the overlay, the web app and the site.
+ *   mentioned       at-sign        an `@`, as mail clients mark a mention
+ *   thread-reply    mail           a new reply in a thread you follow
+ *   agent-answered  bot            an agent answered what you asked
+ *   shared          share-2        a thread shared with you
+ *   verify          circle-check   an Edit ready to verify
+ *   waiting-on      hourglass      waiting on you
+ */
+const REASON_PATHS: Readonly<Record<string, readonly string[]>> = {
+  mentioned: ["M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0", "M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"],
+  "thread-reply": [
+    "m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7",
+    "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  ],
+  "agent-answered": [
+    "M12 8V4H8",
+    "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z",
+    "M2 14h2",
+    "M20 14h2",
+    "M15 13v2",
+    "M9 13v2",
+  ],
+  shared: [
+    "M15 5a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    "M3 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    "M15 19a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    "M8.59 13.51 15.42 17.49",
+    "M15.41 6.51 8.59 10.49",
+  ],
+  verify: ["M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0", "m16 9-5.5 5.5L8 12"],
+  "waiting-on": [
+    "M5 22h14",
+    "M5 2h14",
+    "M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22",
+    "M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2",
+  ],
+};
+
+/**
+ * A reason as both clients show it: an icon (its paths) whose accessible name
+ * and tooltip are the reason's words; null where `becauseLabel` is.
+ */
+export function reasonMark(because: unknown): { label: string; paths: readonly string[] } | null {
+  const label = becauseLabel(because);
+  const paths = typeof because === "string" ? REASON_PATHS[because] : undefined;
+  return label !== null && paths !== undefined ? { label, paths } : null;
 }
 
 export function anchorIsCapturable(anchor: Anchor): boolean {

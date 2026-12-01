@@ -12,7 +12,13 @@
  * needs the requester. An agent writes as its person, so its messages never
  * count as that person having read the thread.
  */
-import { effectiveAgentWork, type InteractionState, isLive } from "./interaction";
+import {
+  effectiveAgentWork,
+  follows,
+  type InteractionState,
+  isLive,
+  msgNumber,
+} from "./interaction";
 
 export interface AttentionRef {
   interaction: InteractionState;
@@ -35,15 +41,34 @@ export interface AttentionSets {
   recent: InteractionState[];
 }
 
-/** Latest non-system message authored by someone else vs the actor's last touch. */
+/**
+ * The newest message written before following began in this thread: older
+ * ones reach people only by the rule they were written under (a Comment's
+ * starter heard every reply; mentions in an Edit counted for nobody), so no
+ * one gains a row for a message they read long ago. Without a recorded start
+ * (a thread from before following, not yet marked) nothing is newer.
+ */
+function followStart(s: InteractionState): number {
+  return s.followFrom ?? s.msgSeq;
+}
+
+/**
+ * A message the actor has not caught up on: the latest non-system message by
+ * someone else (their own agent counts as someone else) comes after both the
+ * actor's own last message or reaction and what they last saw by opening it.
+ * Only messages since following began count, except for a Comment's starter.
+ */
 function needsThreadAttention(s: InteractionState, actorId: string): boolean {
+  const seen = s.seenUpTo?.[actorId] ?? 0;
+  const from = s.kind === "comment" && s.authorId === actorId ? 0 : followStart(s);
   let lastOther = -1;
   let lastSelf = -1;
   for (let i = 0; i < s.thread.length; i++) {
     const m = s.thread[i];
     if (!m || m.system || m.deleted) continue;
+    const n = msgNumber(m);
     if (m.authorId === actorId && !m.agent) lastSelf = i;
-    else lastOther = i;
+    else if (n > seen && n > from) lastOther = i;
     // a reaction from the actor also counts as having seen up to this msg
     if (m.reactions) {
       for (const who of Object.values(m.reactions)) {
@@ -67,6 +92,8 @@ function mentionedUnanswered(s: InteractionState, actorId: string): boolean {
         if (who.includes(actorId)) lastSelf = Math.max(lastSelf, i);
       }
     }
+    // An Edit's mentions count only since following began (they counted for no one before).
+    if (s.kind === "change" && msgNumber(m) <= followStart(s)) continue;
     if (!m.system && m.authorId !== actorId && m.body.tokens) {
       for (const t of m.body.tokens) {
         if (t.t === "actor" && t.actorId === actorId) lastMention = i;
@@ -97,6 +124,13 @@ function agentAnsweredFor(s: InteractionState, actorId: string): boolean {
 export function needsActor(s: InteractionState, actorId: string): AttentionRef["because"] | null {
   if (!isLive(s)) return null;
   if ((s.shareUnseen ?? []).includes(actorId)) return "shared";
+  return owedReason(s, actorId);
+}
+
+/** What the thread's own state asks of this actor, a share they have not opened aside. */
+function owedReason(s: InteractionState, actorId: string): AttentionRef["because"] | null {
+  // An Edit ready to verify asks its author to verify, whatever an agent last said.
+  if (s.kind === "change" && s.state === "verifying" && s.authorId === actorId) return "verify";
   if (agentAnsweredFor(s, actorId)) return "agent-answered";
   switch (s.kind) {
     case "ask":
@@ -104,20 +138,64 @@ export function needsActor(s: InteractionState, actorId: string): AttentionRef["
       if (s.state === "answered") return s.authorId === actorId ? "waiting-on" : null;
       return s.waitingOn.includes(actorId) ? "waiting-on" : null;
     case "change":
-      if (s.state === "verifying") return s.authorId === actorId ? "verify" : null;
-      return s.waitingOn.includes(actorId) ? "waiting-on" : null;
-    case "comment": {
-      if (mentionedUnanswered(s, actorId)) return "mentioned";
-      if (s.authorId === actorId && needsThreadAttention(s, actorId)) return "thread-reply";
-      return null;
-    }
+      if (s.state === "verifying" && s.authorId === actorId) return "verify";
+      if (s.waitingOn.includes(actorId)) return "waiting-on";
+      return followedReason(s, actorId);
+    case "comment":
+      return followedReason(s, actorId);
   }
 }
 
-/** True when ANYONE is needed (used for the waiting bucket + escalation). */
+/**
+ * A Comment's or Edit's own reasons after the kind's: an unanswered mention
+ * reaches the person whatever their follow state; a new message reaches
+ * everyone who follows the thread until they open it, reply or react.
+ */
+function followedReason(s: InteractionState, actorId: string): AttentionRef["because"] | null {
+  if (mentionedUnanswered(s, actorId)) return "mentioned";
+  if (follows(s, actorId) && needsThreadAttention(s, actorId)) return "thread-reply";
+  return null;
+}
+
+/**
+ * The reasons anyone else may know of: what someone owes by the thread's own
+ * state and their own public acts (waited on, verify, an unanswered mention,
+ * an agent's answer). What a person has seen or follows is theirs alone, so a
+ * new reply (cleared by seeing) and a share (cleared by opening) never place
+ * a row in anyone else's list.
+ */
+const PUBLIC_REASONS = new Set<AttentionRef["because"]>([
+  "waiting-on",
+  "verify",
+  "mentioned",
+  "agent-answered",
+]);
+
+/** True when anyone is needed for a reason others may know of (the waiting bucket). */
 function someoneNeeded(s: InteractionState, participants: Iterable<string>): boolean {
-  for (const id of participants) if (needsActor(s, id)) return true;
+  for (const id of participants) {
+    // Past their unopened share: it would hide what they owe until they open it.
+    const because = owedReason(s, id);
+    if (because && PUBLIC_REASONS.has(because)) return true;
+  }
   return false;
+}
+
+/**
+ * The thread's row in this person's needs-you, by the same rule as their
+ * Inbox (an agent's pending work waits, unless someone mentioned them), or
+ * null. A notice goes out exactly when this appears or its reason changes.
+ */
+export function needsYouReason(
+  s: InteractionState,
+  actorId: string,
+  now: number,
+): AttentionRef["because"] | null {
+  if (!isLive(s)) return null;
+  const work = effectiveAgentWork(s, now);
+  if (work && work.status !== "answered" && work.requestedBy === actorId)
+    return mentionedUnanswered(s, actorId) ? "mentioned" : null;
+  return needsActor(s, actorId);
 }
 
 export function computeAttention(
@@ -157,7 +235,10 @@ export function computeAttention(
       if (s.participants.includes(actorId)) {
         if (someoneNeeded(s, s.participants)) {
           waiting.push({ interaction: s, because: "waiting-on" });
-        } else if (s.authorId === actorId) {
+        } else if (s.authorId === actorId || (follows(s, actorId) && s.msgSeq > followStart(s))) {
+          // A thread you follow stays in reach once everyone has caught up
+          // (seeing it clears a new reply), once it has spoken since
+          // following began: a guest who answered it has no other way back.
           authoredOpen.push({ interaction: s, because: "waiting-on" });
         }
       }

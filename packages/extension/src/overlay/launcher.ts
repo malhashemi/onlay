@@ -238,6 +238,14 @@ export interface LauncherOrbDeps {
   onAgentNote?(): void;
 }
 
+/** The orb's accessible name, with what needs the person (the copywriter's, verbatim). */
+function launcherLabel(count: number): string {
+  if (count <= 0) return "Onlay, open your Inbox";
+  return count === 1
+    ? "Onlay, 1 needs you, open your Inbox"
+    : `Onlay, ${count} need you, open your Inbox`;
+}
+
 /** The launcher's two quiet markers (spec §8, §10). */
 export const LAUNCHER_COPY = {
   editsShown: (n: number) => (n === 1 ? "1 edit shown" : `${n} edits shown`),
@@ -249,10 +257,18 @@ export const LAUNCHER_COPY = {
 export interface LauncherOrb {
   element: HTMLElement;
   setConnection(state: ConnectionState): void;
-  /** Needs-you count for this page; 0 hides the badge (and the glow). */
+  /**
+   * What needs the person; 0 hides the badge. Above 0 the orb wears the amber
+   * ring around its whole edge, and its name says the count.
+   */
   setBadge(count: number): void;
-  /** One anchor-ring pulse — a new needs-you announcing itself (ADR-0020). */
+  /**
+   * Something new arrived: one amber ring breathes out of the orb and settles
+   * into the steady ring (never loops; with reduced motion, nothing moves).
+   */
   ping(): void;
+  /** The orb's box on screen (the arrival card rises from it). */
+  rect(): DOMRect;
   /** Kept programs applied on this page; 0 hides the "edits shown" marker. */
   setKeptShown(count: number): void;
   /** This page's items pending for an agent; 0 hides the "for agent" marker. */
@@ -266,7 +282,7 @@ export interface LauncherOrb {
 export function createLauncherOrb(deps: LauncherOrbDeps): LauncherOrb {
   const btn = el("button", "orb") as HTMLButtonElement;
   btn.type = "button";
-  btn.setAttribute("aria-label", "Onlay — open your Inbox");
+  btn.setAttribute("aria-label", launcherLabel(0));
   btn.appendChild(markSvg());
   const status = el("span", "orb-status");
   const badge = el("span", "orb-badge");
@@ -391,7 +407,9 @@ export function createLauncherOrb(deps: LauncherOrbDeps): LauncherOrb {
       badge.textContent = count > 99 ? "99+" : String(count);
       badge.style.display = count > 0 ? "inline-block" : "none";
       btn.classList.toggle("has-needs", count > 0);
+      btn.setAttribute("aria-label", launcherLabel(count));
     },
+    rect: () => btn.getBoundingClientRect(),
     ping() {
       // restart cleanly even mid-animation: drop the class, reflow, re-add
       btn.classList.remove("ping");

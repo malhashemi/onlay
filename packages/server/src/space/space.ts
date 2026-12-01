@@ -1,4 +1,4 @@
-import { shareWith, unshare } from "@onlay/kernel";
+import { forgetPerson, shareWith, startFollowing, unshare } from "@onlay/kernel";
 import {
   ACCESS_EPOCH_HEADER,
   CALLER_HEADER,
@@ -22,6 +22,7 @@ import { routeRequest } from "./routes";
 import {
   buildAttentionFrame,
   cachedPersonOf,
+  canSee,
   controlApplies,
   createRuntime,
   credentialRevokedHere,
@@ -258,6 +259,8 @@ function applyAccess(
       shareChanged(rt, s.id, personId, false);
     }
   }
+  // What they saw and whether they followed go from every thread they no longer see.
+  forgetWhereUnseen(rt, personId, access);
   resync(rt, rescoped);
   // Each socket that now sees less than it did hears so (whatever was on record).
   for (const { socket, sessionId, was } of rescoped) {
@@ -266,6 +269,23 @@ function applyAccess(
     }
   }
   wakeAllWaiters(rt);
+}
+
+/**
+ * A person's seen marks and follow choices go from every thread they can no
+ * longer see (`access`; null: none, as when they left or were deleted), from
+ * the snapshot and the journal both. Coming back, they follow again like
+ * anyone who took part, with nothing seen.
+ */
+function forgetWhereUnseen(rt: Runtime, personId: string, access: CallerAccess | null): void {
+  for (const s of [...rt.interactions.values()]) {
+    if (access !== null && canSee(access, s.id)) continue;
+    const next = forgetPerson(s, personId);
+    // The journal rows go even when the state holds no trace of them (a
+    // follow choice later undone).
+    rt.interactionStore.forgetPerson(next, personId);
+    if (next !== s) rt.interactions.set(next.id, next);
+  }
 }
 
 /** One interaction learns a share was added for (or removed from) this person. */
@@ -496,15 +516,37 @@ async function internal(rt: Runtime, req: Request, path: string): Promise<Respon
     if (!controlApplies(rt, `person:${personId}`, epoch)) return json({ ok: true, stale: true });
     if ("person" in b) rt.people.set(b.person);
     else rt.people.remove(personId);
+    // Deleted: what they saw and whether they followed each thread go here too.
+    if ("person" in b && b.person.deleted === true) forgetWhereUnseen(rt, personId, null);
     directoryChanged(rt);
     return json({ ok: true });
   }
   return notFound();
 }
 
+/**
+ * Following began after some threads were written: each thread from before
+ * it is marked once (`int-follow-start`, journaled, so replay agrees), and
+ * its older messages keep reaching people only by the rule they were written
+ * under. Threads made since carry their start from creation.
+ */
+function markFollowStart(rt: Runtime): void {
+  if (purged(rt)) return;
+  const now = rt.clock.now();
+  for (const s of [...rt.interactions.values()]) {
+    if (s.followFrom !== undefined) continue;
+    commit(
+      rt,
+      { k: "int-follow-start", ts: now, id: s.id, upTo: s.msgSeq },
+      startFollowing(s, s.msgSeq),
+    );
+  }
+}
+
 export function createSpace(deps: SpaceDeps): Space {
   const rt = createRuntime(deps);
   rt.revalidate = (sockets) => revalidate(rt, sockets);
+  markFollowStart(rt);
   return {
     runtime: rt,
     async fetch(req) {

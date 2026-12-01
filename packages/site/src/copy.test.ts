@@ -78,7 +78,7 @@ describe("the install buttons", () => {
     expect(COPY.install.alt).toBeNull();
   });
 
-  test("the store address is the submitted listing's", () => {
+  test("the store address is the public listing's", () => {
     expect(CHROME_WEB_STORE_URL).toBe(
       "https://chromewebstore.google.com/detail/ifolhmiajgkaecdfghbnkchpeibajnbj",
     );

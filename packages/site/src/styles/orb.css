@@ -46,8 +46,14 @@
   outline: none;
   box-shadow: var(--ring-focus), var(--shadow-sm);
 }
+/* Something needs the visitor: an amber ring around the orb's whole edge, set
+   off by a faint dark edge outside, so it reads on light and dark pages alike. */
 .orb.has-needs {
-  box-shadow: var(--shadow-sm), var(--glow-signal);
+  border-color: var(--amber);
+  box-shadow:
+    0 0 0 2px var(--amber),
+    0 0 0 3px color-mix(in oklch, var(--color-neutral-950) 40%, transparent),
+    var(--shadow-sm);
 }
 .orb-mark {
   width: 24px;
@@ -81,17 +87,18 @@
   text-align: center;
   box-shadow: 0 0 0 2px var(--surface);
 }
-/* The announcement pulse: one ring breathing out of the orb — appear, settle, never bounce. */
+/* The arrival: one amber ring breathing out of the orb, once, settling into the
+   steady ring — appear, settle, never bounce. It never loops. */
 .orb-ping {
   position: absolute;
-  inset: -3px;
+  inset: -4px;
   border-radius: 50%;
   pointer-events: none;
-  border: 2px solid var(--ring);
+  border: 2px solid var(--amber);
   opacity: 0;
 }
 .orb.ping .orb-ping {
-  animation: ov-orb-ping var(--duration-slow) var(--ease-out);
+  animation: ov-orb-ping 900ms var(--ease-out) 1 both;
 }
 /* Quiet markers to the orb's left: kept edits shown, items waiting for an agent. */
 .orb-notes {
@@ -132,12 +139,12 @@
 }
 @keyframes ov-orb-ping {
   0% {
-    opacity: 0.85;
-    transform: scale(0.72);
+    opacity: 0.9;
+    transform: scale(1);
   }
   100% {
     opacity: 0;
-    transform: scale(1.55);
+    transform: scale(1.7);
   }
 }
 @media (prefers-reduced-motion: reduce) {

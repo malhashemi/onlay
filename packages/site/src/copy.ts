@@ -100,9 +100,7 @@ export const COPY = {
       : "Install the extension, sign in, and start a Comment or Edit wherever the work lives. Connect your coding agent whenever you are ready.",
     cta: INSTALL_CTA,
     /** Shown only once the store listing is live (until then the button itself leads there). */
-    alt: STORE_LISTED
-      ? "Prefer to load the extension yourself? See the manual install instructions."
-      : null,
+    alt: STORE_LISTED ? "Or download the unpacked build to load in Developer mode." : null,
     signin: "Sign in with an email code, Google, or Microsoft.",
   },
   footer: {

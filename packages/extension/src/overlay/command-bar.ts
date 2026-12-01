@@ -10,7 +10,6 @@
 // rows); Ctrl+Enter opens the full-page view; `a` Anchors an unanchored row.
 import type { AgentWorkStatus, InboxRow, InteractionKind } from "@onlay/protocol";
 import {
-  becauseLabel,
   indexAttention,
   matchesQuery,
   needsReader,
@@ -34,6 +33,7 @@ import {
   isLiveState,
   KINDS,
 } from "./kinds";
+import { reasonIcon } from "./reason-icon";
 import { captureDue } from "./resnap-model";
 import { onRouted } from "./typing-router";
 
@@ -311,7 +311,8 @@ export interface CommandBarDeps {
   /** Dispatch a command (content.ts routes through the registry ctx). */
   run(id: CommandId): void;
   /** Cross-page attention snapshot from the SW cache (fail-soft null). */
-  fetchAttention(): Promise<AttentionLists | null>;
+  /** The Inbox (`cached`: the service worker's kept copy, no server call). */
+  fetchAttention(cached?: boolean): Promise<AttentionLists | null>;
   /** Socket truth for the quiet offline note. */
   connected(): boolean;
   /** What the offline note says (signed out, update needed, unreachable). */
@@ -355,7 +356,8 @@ export interface CommandBar {
   /** Re-render the open bar from fresh state (interactions-state frames). */
   refresh(): void;
   /** Re-pull attention truth (storage updated after open) + re-render. */
-  refreshAttention(): void;
+  /** Read the Inbox again (`cached`: the copy the service worker kept, no server call). */
+  refreshAttention(cached?: boolean): void;
 }
 
 /** Display form of a stored binding: "ctrl+." → "Ctrl+·"-style "Ctrl+."; chords stay lowercase. */
@@ -429,8 +431,8 @@ export function createCommandBar(app: App, deps: CommandBarDeps): CommandBar {
   let restoreFocus: HTMLElement | null = null;
 
   /* ── attention refresh (fail-soft; re-render if still in a data mode) ── */
-  function refreshAttention(): void {
-    void deps.fetchAttention().then(
+  function refreshAttention(cached = false): void {
+    void deps.fetchAttention(cached).then(
       (a) => {
         attention = a;
         if (isOpen() && mode !== "root") render();
@@ -571,8 +573,8 @@ export function createCommandBar(app: App, deps: CommandBarDeps): CommandBar {
     if (app.multiSpace()) meta.appendChild(el("span", "q-away", spaceName(r.spaceId)));
     meta.appendChild(el("span", "q-context", placeLabel(r)));
     if (r.agentWork) meta.appendChild(el("span", "q-away", AGENT_WORK_LABEL[r.agentWork]));
-    const reason = becauseLabel(r.because);
-    if (reason) meta.appendChild(el("span", "q-away", reason));
+    const reason = reasonIcon(r.because);
+    if (reason) meta.appendChild(reason);
     const snapshot = r.local ? app.byId(r.interactionId) : undefined;
     if (snapshot && changedSince(copiedStore(), app, snapshot))
       meta.appendChild(el("span", "q-away", CHANGED_SINCE_COPIED));

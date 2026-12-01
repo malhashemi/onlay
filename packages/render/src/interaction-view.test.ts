@@ -34,6 +34,7 @@ import {
   needsReader,
   pathLabel,
   RESIDUE_RANK,
+  reasonMark,
   residueCopy,
   resolveActor,
   selectedOptionIds,
@@ -540,7 +541,13 @@ describe("the ONE search matcher (F25 — command bar and PWA parity)", () => {
 
 describe("becauseLabel", () => {
   test("names a shared thread plainly and stays quiet for anything it does not know", () => {
-    expect(becauseLabel("shared")).toBe("Shared with you");
+    expect(becauseLabel("shared")).toBe("shared with you");
+    expect(becauseLabel("thread-reply")).toBe("new reply");
+    expect(becauseLabel("mentioned")).toBe("mentioned you");
+    expect(becauseLabel("verify")).toBe("ready to verify");
+    expect(becauseLabel("agent-answered")).toBe("agent answered");
+    expect(becauseLabel("waiting-on")).toBe("waiting on you");
+    expect(becauseLabel("waiting-on-agent")).toBeNull();
     expect(becauseLabel("mentioned-by-a-future-server")).toBeNull();
     expect(becauseLabel(undefined)).toBeNull();
   });
@@ -565,5 +572,29 @@ describe("why a look kept no screenshot (L-3)", () => {
       null,
     );
     expect(shown[0]?.class).toBe("screenshot-foreign-frame");
+  });
+});
+
+describe("reasonMark", () => {
+  test("each reason has its own icon, named by its words; none for an unknown one", () => {
+    const words = {
+      mentioned: "mentioned you",
+      "thread-reply": "new reply",
+      "agent-answered": "agent answered",
+      shared: "shared with you",
+      verify: "ready to verify",
+      "waiting-on": "waiting on you",
+    } as const;
+    const shapes = new Set<string>();
+    for (const [because, label] of Object.entries(words)) {
+      const mark = reasonMark(because);
+      expect(mark?.label).toBe(label);
+      expect(mark?.paths.length).toBeGreaterThan(0);
+      shapes.add((mark?.paths ?? []).join("|"));
+    }
+    expect(shapes.size).toBe(6);
+    expect(reasonMark("waiting-on-agent")).toBeNull();
+    expect(reasonMark("from-the-future")).toBeNull();
+    expect(reasonMark(undefined)).toBeNull();
   });
 });

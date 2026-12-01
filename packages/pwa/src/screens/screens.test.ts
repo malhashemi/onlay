@@ -143,6 +143,15 @@ function mount(
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
+/** Waits until `ok` holds (a screen's reads landed), not a fixed time that a loaded machine outruns. */
+async function settleUntil(ok: () => boolean, ms = 2_000): Promise<void> {
+  const start = Date.now();
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error("timed out waiting for the screen");
+    await settle();
+  }
+}
+
 function buttons(node: HTMLElement): string[] {
   return [...node.querySelectorAll("button")].map((b) => (b.textContent ?? "").trim());
 }
@@ -181,7 +190,7 @@ describe("thread", () => {
 
   test("a member gets Resolve, Share and Copy for agent; agent marks show", async () => {
     const { screen } = mount(meWith("member"), threadServer(), (ctx) => threadScreen(ctx, S, IID));
-    await settle();
+    await settleUntil(() => buttons(screen.node).includes("Copy link"));
     const labels = buttons(screen.node);
     expect(labels).toContain("Resolve");
     expect(labels).toContain("Copy for agent");
@@ -259,7 +268,7 @@ describe("settings", () => {
     const row = [...screen.node.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Extension"),
     );
-    expect(row?.textContent).toContain("Install Onlay in Chrome");
+    expect(row?.textContent).toContain("Add to Chrome or install the unpacked build");
     const click = new MouseEvent("click", { bubbles: true });
     Object.defineProperty(click, "isTrusted", { value: true });
     row?.dispatchEvent(click);
@@ -459,6 +468,25 @@ describe("thread: shares and kept looks", () => {
       return [404, { error: { code: "not_found", message: "Not found." } }];
     };
   }
+
+  test("the Compare card reads the Edit as a peek: only opening the thread is seeing it", async () => {
+    const respond = editServer(false);
+    const { screen, calls } = mount(
+      meWith("member"),
+      (method, path, body) => respond(method, path.replace("?peek=1", ""), body),
+      (ctx) => threadScreen(ctx, S, IID),
+    );
+    await settle();
+    await settle();
+    await screen.refresh?.();
+    const reads = calls.filter((c) => c.startsWith(`GET /s/${S}/interaction/${IID}`));
+    // The thread's own reads (it is open and visible) are plain; every Compare read peeks.
+    const plain = reads.filter((c) => !c.endsWith("?peek=1"));
+    const peeks = reads.filter((c) => c.endsWith("?peek=1"));
+    expect(peeks.length).toBeGreaterThan(0);
+    expect(plain.length).toBe(2);
+    screen.dispose?.();
+  });
 
   test("a pick whose Edit moved on is shown as history, not as Kept", async () => {
     const { screen } = mount(meWith("member"), editServer(false), (ctx) =>
@@ -790,9 +818,11 @@ describe("inbox: why a row is there", () => {
     await settle();
     const text = screen.node.textContent ?? "";
     expect(text).toContain("shared one");
-    expect(text).toContain("Shared with you");
     expect(text).not.toContain("from-the-future");
-    expect(screen.node.querySelectorAll(".because")).toHaveLength(1);
+    const icons = screen.node.querySelectorAll(".reason-icon");
+    expect(icons).toHaveLength(1);
+    expect(icons[0]?.getAttribute("aria-label")).toBe("shared with you");
+    expect(icons[0]?.getAttribute("role")).toBe("img");
     screen.dispose?.();
   });
 });
@@ -942,5 +972,108 @@ describe("compose", () => {
     );
     await settle();
     expect(screen.node.querySelector(".space-select")).toBeNull();
+  });
+});
+
+describe("thread: following it", () => {
+  const replyRow = {
+    interactionId: IID,
+    kind: "comment",
+    state: "open",
+    anchorLabel: "page-level",
+    fromActorId: BOB,
+    waitingOnIds: [],
+    ts: 1,
+    spaceId: S,
+    text: "Can you tighten this?",
+    because: "thread-reply",
+  };
+  function server(sent: unknown[]): Responder {
+    let following = true;
+    return (method, path, body) => {
+      if (method === "GET" && path === "/api/inbox")
+        return [200, { needsYou: [replyRow], waiting: [], recent: [], needsYouCount: 1 }];
+      if (method === "GET" && path.startsWith(`/s/${S}/interaction/${IID}`))
+        return [200, { interaction: SNAP, following }];
+      if (method === "POST" && path === `/s/${S}/interaction/${IID}/follow`) {
+        sent.push(body);
+        following = (body as { following: boolean }).following;
+        return [200, { ok: true, interactionId: IID, following }];
+      }
+      return threadServer()(method, path, undefined);
+    };
+  }
+
+  test("the header says why it needs you, and Unfollow stops following it", async () => {
+    const sent: unknown[] = [];
+    const { screen } = mount(meWith("member"), server(sent), (ctx) => threadScreen(ctx, S, IID));
+    await settle();
+    await settle();
+    const reason = screen.node.querySelector(".detail-chips .reason-icon");
+    expect(reason?.getAttribute("aria-label")).toBe("new reply");
+    expect(reason?.getAttribute("title")).toBe("new reply");
+    const btn = screen.node.querySelector<HTMLButtonElement>(".follow-pill");
+    expect(btn?.textContent).toBe("Unfollow");
+    expect(btn?.title).toBe("Stop following new replies in this thread. Mentions still reach you.");
+    const click = new MouseEvent("click", { bubbles: true });
+    Object.defineProperty(click, "isTrusted", { value: true });
+    btn?.dispatchEvent(click);
+    await settle();
+    expect(sent).toEqual([{ following: false }]);
+    expect(screen.node.querySelector(".follow-pill")?.textContent).toBe("Follow");
+    screen.dispose?.();
+  });
+
+  test("a read while the tab is hidden peeks: it never counts as the person seeing it", async () => {
+    const vis = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      const { screen, calls } = mount(meWith("member"), server([]), (ctx) =>
+        threadScreen(ctx, S, IID),
+      );
+      await settle();
+      expect(calls).toContain(`GET /s/${S}/interaction/${IID}?peek=1`);
+      screen.dispose?.();
+    } finally {
+      if (vis) Object.defineProperty(document, "visibilityState", vis);
+      else delete (document as unknown as Record<string, unknown>).visibilityState;
+    }
+  });
+});
+
+describe("inbox: a followed thread's new reply", () => {
+  test("says new reply", async () => {
+    const server: Responder = (method, path) => {
+      if (method === "GET" && path === "/api/inbox")
+        return [
+          200,
+          {
+            needsYou: [
+              {
+                interactionId: IID,
+                kind: "comment",
+                state: "open",
+                anchorLabel: "page-level",
+                fromActorId: BOB,
+                waitingOnIds: [],
+                ts: 1,
+                spaceId: S,
+                text: "one more",
+                because: "thread-reply",
+              },
+            ],
+            waiting: [],
+            recent: [],
+            needsYouCount: 1,
+          },
+        ];
+      if (method === "GET" && path.endsWith("/interaction")) return [200, { interactions: [] }];
+      return [200, {}];
+    };
+    const { screen } = mount(meWith("member"), server, (ctx) => inboxScreen(ctx));
+    await settle();
+    await settle();
+    expect(screen.node.querySelector(".reason-icon")?.getAttribute("aria-label")).toBe("new reply");
+    screen.dispose?.();
   });
 });

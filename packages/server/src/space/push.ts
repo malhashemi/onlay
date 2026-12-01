@@ -1,32 +1,29 @@
-import { type InteractionState, needsActor } from "@onlay/kernel";
-import { flattenFences } from "@onlay/protocol";
+import type { InteractionState, needsActor } from "@onlay/kernel";
+import { ARRIVAL_BODY_MAX, arrivalFallbackBody, previewFirstLine } from "@onlay/protocol";
 import type { PushSubscriptionRow } from "./push-store";
-import { canSee, personSummary, type Runtime, revokedHere, rowText, storedAccess } from "./runtime";
+import {
+  canSee,
+  type NoticeWords,
+  noticeWords,
+  type Runtime,
+  revokedHere,
+  storedAccess,
+} from "./runtime";
 import { pushTopicOf, sendWebPush, type VapidKeys } from "./webpush";
 
 /**
- * Web Push triggering — server-authoritative: a push fires exactly when a
- * mutation moves an interaction INTO a subscriber's needs-you set (the kernel
- * `needsActor` semantics, nothing more). The diff is between the state before
- * and after the one mutation, so it needs no memory that eviction could lose,
- * and it is self-action-safe: `needsActor` never adds you for your own
- * message. A subscriber only hears about interactions their access shows.
+ * Web Push triggering — server-authoritative and the same rule as the
+ * extension's `notify` frames: a push goes to exactly the people whose
+ * needs-you entry for the thread this mutation made appear or change reason
+ * (`noticesOf`), never the writer of a new message. The diff is between the
+ * state before and after the one mutation, so it needs no memory that
+ * eviction could lose. A subscriber only hears about interactions their
+ * access shows.
  */
 
 const PUSH_TTL_SECONDS = 24 * 3600;
-const PUSH_BODY_MAX = 120;
 
 type Because = NonNullable<ReturnType<typeof needsActor>>;
-
-const PHRASE: Record<Because, string> = {
-  "waiting-on": "needs you",
-  mentioned: "mentioned you",
-  "thread-reply": "replied",
-  verify: "ready to verify",
-  "agent-answered": "an agent answered",
-  shared: "shared a thread with you",
-  "waiting-on-agent": "waiting on an agent",
-};
 
 /** The encrypted payload the web app's service worker shows. */
 interface PushPayload {
@@ -95,14 +92,14 @@ export function pushOnMutation(
   rt: Runtime,
   prev: InteractionState | undefined,
   next: InteractionState,
+  /** The people this mutation tells (`noticesOf`: their needs-you entry appeared or changed), with why. */
+  notices: ReadonlyMap<string, Because>,
 ): void {
   const vapid = vapidKeysOf(rt);
   if (!vapid) return; // push is off in this deployment
+  if (notices.size === 0) return;
   const rows = rt.pushStore.listAll();
   if (rows.length === 0) return;
-  const threadDriven =
-    latestVoicedMsg(next)?.msgId !== undefined &&
-    latestVoicedMsg(next)?.msgId !== (prev ? latestVoicedMsg(prev)?.msgId : undefined);
   const now = rt.clock.now();
   for (const row of rows) {
     // Access stored on a subscription older than this, never renewed by the
@@ -130,10 +127,10 @@ export function pushOnMutation(
     }
     const current = storedAccess(rt, row.personId)?.access ?? null;
     if (current === null || !canSee(current, next.id)) continue;
-    const because = needsActor(next, row.personId);
+    const because = notices.get(row.personId);
     if (!because) continue;
-    if (prev && needsActor(prev, row.personId)) continue; // already needed them
-    const delivery = deliver(rt, vapid, row, next, because, threadDriven);
+    const words = noticeWords(rt, prev, next, row.personId, because);
+    const delivery = deliver(rt, vapid, row, next, words);
     rt.deps.waitUntil?.(delivery);
   }
 }
@@ -143,25 +140,20 @@ async function deliver(
   vapid: VapidKeys,
   row: PushSubscriptionRow,
   s: InteractionState,
-  because: Because,
-  threadDriven: boolean,
+  words: NoticeWords,
 ): Promise<void> {
-  const voicedMsg = latestVoicedMsg(s);
-  const voiceId = threadDriven
-    ? (voicedMsg?.authorId ?? s.authorId)
-    : s.kind === "ask" && s.state === "answered"
-      ? (s.ask?.answers.at(-1)?.actorId ?? s.authorId)
-      : s.authorId;
-  const voice = personSummary(rt, voiceId).name;
-  // A notification is a preview: each fenced block reduced to its code, before the cut.
-  const preview = threadDriven && voicedMsg ? flattenFences(voicedMsg.body.text) : rowText(s, true);
+  // A notification is a preview: its first line, each fenced block reduced to its code, before the cut.
+  const preview = previewFirstLine(words.body);
   const spaceId = rt.deps.spaceId;
   const payload: PushPayload = {
     interactionId: s.id,
     ...(spaceId ? { spaceId } : {}),
     kind: s.kind,
-    title: `${voice} · ${PHRASE[because]}`,
-    body: preview.slice(0, PUSH_BODY_MAX),
+    title: words.title,
+    body: (preview.trim() === "" ? arrivalFallbackBody(words.because) : preview).slice(
+      0,
+      ARRIVAL_BODY_MAX,
+    ),
     url: spaceId ? `/app/#/t/${spaceId}/${s.id}` : `/app/#/i/${s.id}`,
   };
   try {

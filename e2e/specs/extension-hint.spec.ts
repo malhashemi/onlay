@@ -1,8 +1,9 @@
 // People without the extension are told about it in the web app (S-3). In a
 // Chromium browser with no extension the Inbox shows one quiet line linking to
-// /install; dismissing it is remembered across reloads. With the extension
+// the extension's Chrome Web Store listing; dismissing it is remembered across reloads. With the extension
 // installed the line never shows: the extension answers the web app's ping
 // with its version, and answers nothing to a page on another site.
+import { CHROME_WEB_STORE_URL } from "@onlay/protocol";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../harness/fixtures";
 
@@ -32,19 +33,17 @@ const pingFrom = (page: Page, id: string): Promise<unknown> =>
   );
 
 test("without the extension the Inbox says how to get it, until dismissed", async ({
-  origin,
   webPerson,
 }) => {
   const { page } = await webPerson("noor");
   await expect(page.locator(".app-title")).toHaveText("Inbox");
   const hint = page.locator('.banner[data-banner="extension"]');
   await expect(hint).toContainText(HINT);
-  const link = hint.getByRole("link", { name: "Install the extension" });
-  // The site's /install (one origin in e2e, so the service's own).
-  await expect(link).toHaveAttribute("href", `${origin}/install`);
-  expect(new URL((await link.evaluate((a) => (a as HTMLAnchorElement).href)) ?? "").origin).toBe(
-    origin,
-  );
+  // The extension's Chrome Web Store listing, in a tab of its own.
+  const link = hint.getByRole("link", { name: "Add to Chrome" });
+  await expect(link).toHaveAttribute("href", CHROME_WEB_STORE_URL);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener");
 
   await hint.getByRole("button", { name: "Dismiss" }).click();
   await expect(hint).toHaveCount(0);

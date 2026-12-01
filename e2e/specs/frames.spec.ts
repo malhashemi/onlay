@@ -915,7 +915,9 @@ test("a block whose anchor is lost inside the frame shows as lost and is re-anch
     p.textContent = "Quarterly hiring plan, second draft.";
   });
   await expect(framePins(page)).toHaveCount(0, { timeout: 20_000 });
-  await overlay(page).getByRole("button", { name: "Onlay — open your Inbox" }).click();
+  await overlay(page)
+    .getByRole("button", { name: /^Onlay, (\d+ needs? you, )?open your Inbox$/ })
+    .click();
   const row = overlay(page)
     .locator(".command-bar .q-row")
     .filter({ hasText: "Are these the latest notes?" });
@@ -1001,7 +1003,9 @@ test("a frame on a deeper route offers no re-anchor of its parent page's thread 
   await frame?.evaluate(() => history.pushState({}, "", "/dossier-content.html?route=2"));
   await page.waitForTimeout(1_000);
   expect((await agent.call("reply", { ref, text: "Still looking." })).isError).toBe(false);
-  await overlay(page).getByRole("button", { name: "Onlay — open your Inbox" }).click();
+  await overlay(page)
+    .getByRole("button", { name: /^Onlay, (\d+ needs? you, )?open your Inbox$/ })
+    .click();
   const row = overlay(page).locator(".command-bar .q-row").filter({ hasText: "notes moved?" });
   await expect(row).toContainText("anchor lost");
   await row.click();

@@ -1,4 +1,4 @@
-import { effectiveAgentWork, type InteractionState, isLive, shareSeen } from "@onlay/kernel";
+import { effectiveAgentWork, follows, type InteractionState, isLive } from "@onlay/kernel";
 import {
   type AgentWorkItem,
   type AgentWorkListing,
@@ -48,12 +48,12 @@ import {
 } from "./runtime";
 import {
   admit,
-  afterMutation,
   answerOp,
-  commit,
   createOp,
   deleteOp,
   editOp,
+  followOp,
+  markSeenBy,
   type Outcome,
   reactOp,
   releaseOp,
@@ -61,6 +61,7 @@ import {
   replyOp,
   resnapOp,
   resolveOp,
+  seenOp,
   stateOp,
   takeOp,
   visible,
@@ -232,29 +233,34 @@ function agentWorkListing(rt: Runtime, caller: Caller, q: URLSearchParams): Agen
 function getInteraction(rt: Runtime, caller: Caller, id: string, peek: boolean): Response {
   const g = visible(rt, caller, id);
   if (!g.ok) return refusal(g);
-  let s = g.s;
-  // The person opening what was shared with them pays its "shared with you"
-  // debt; their agent reading it never does, nor does a `?peek=1` read (an
-  // automatic recovery, R3-S9).
-  const seen = caller.class === "agent" || peek ? s : shareSeen(s, caller.personId);
-  if (seen !== s) {
-    s = commit(
-      rt,
-      { k: "int-share-seen", ts: rt.clock.now(), id, personId: caller.personId },
-      seen,
-    );
-    afterMutation(rt, g.s, s);
-  }
+  // The person opening the thread sees it: it pays a "shared with you" debt
+  // and marks what they have seen, told to them alone. Their agent reading it
+  // never does, nor does a `?peek=1` read (an automatic recovery, R3-S9).
+  const s = caller.class === "agent" || peek ? g.s : markSeenBy(rt, caller.personId, g.s);
   const kept = keptOf(rt, s);
   return json({
     ok: true,
     interaction: toSnapshot(rt, s, rt.captureStore.listForInteraction(id)),
-    seq: rt.journal.lastSeq("interaction", id),
+    // The cursor a wait continues from: never moved by what one person saw or follows.
+    seq: rt.journal.lastSeqExcept("interaction", id, PERSONAL_EVENTS),
     ...(kept ? { kept } : {}),
+    // Whether the reader follows it, for someone who took part (theirs alone; never an Ask).
+    ...(s.kind !== "ask" && s.participants.includes(caller.personId)
+      ? { following: follows(s, caller.personId) }
+      : {}),
   });
 }
 
 /* ── wait ─────────────────────────────────────────────────────────── */
+
+/** Journal kinds that are one person's own (what they saw, whether they follow). */
+const PERSONAL_EVENTS: ReadonlySet<string> = new Set([
+  "int-share-seen",
+  "int-seen",
+  "int-follow",
+  // The space's own bookkeeping, which no reader acts on.
+  "int-follow-start",
+]);
 
 /** Outstanding waits one person may hold in a space; the next is `rate_limited`. */
 const MAX_WAITS_PER_PERSON = 4;
@@ -288,7 +294,10 @@ function wait(rt: Runtime, caller: Caller, req: Request, id: string): Promise<Re
   const answer = (): Response | null => {
     // A credential signed out since the wait began ends it at once.
     if (credentialRevokedHere(rt, caller)) return notFound();
-    const events = rt.journal.since("interaction", id, since);
+    // What one person saw or follows is theirs: never an event anyone waits on.
+    const events = rt.journal
+      .since("interaction", id, since)
+      .filter((e) => !PERSONAL_EVENTS.has(e.k));
     const access = accessNow();
     if (!access || !canSee(access, id) || !rt.interactions.has(id)) return notFound();
     if (events.length === 0) return null;
@@ -541,6 +550,11 @@ const ReactBody = z.object({
   emoji: z.string().check(z.minLength(1), z.maxLength(LIMITS.MAX_EMOJI)),
   on: z.optional(z.boolean()),
 });
+/** The newest message the reader's open thread shows (`m<N>`): always named. */
+const SeenBody = z.object({
+  upTo: z.string().check(z.regex(/^m[1-9][0-9]{0,8}$/)),
+});
+const FollowBody = z.object({ following: z.boolean() });
 const AnswerBody = z.object({
   optionIds: z
     .array(z.string().check(z.maxLength(LIMITS.MAX_OPTION_ID)))
@@ -741,6 +755,35 @@ const routes: Route[] = [
           msgId: b.msgId,
           emoji: b.emoji,
           on,
+        }));
+      },
+    },
+  },
+  {
+    // The reader sees the thread they have open (a new message while it shows).
+    pattern: new RegExp(`^/interaction/${ID}/seen$`),
+    methods: {
+      POST: async (rt, caller, req, [id = ""]) => {
+        // Checked again once the body is read: as the caller stands then.
+        const startedAt = rt.clock.now();
+        const b = await parseBody(req, SeenBody, BODY.small);
+        if (b instanceof Response) return b;
+        return ok(seenOp(rt, caller, id, b.upTo, startedAt), () => ({ interactionId: id }));
+      },
+    },
+  },
+  {
+    // The reader stops following the thread, or follows it again.
+    pattern: new RegExp(`^/interaction/${ID}/follow$`),
+    methods: {
+      POST: async (rt, caller, req, [id = ""]) => {
+        // Checked again once the body is read: as the caller stands then.
+        const startedAt = rt.clock.now();
+        const b = await parseBody(req, FollowBody, BODY.small);
+        if (b instanceof Response) return b;
+        return ok(followOp(rt, caller, id, b.following, startedAt), ({ following }) => ({
+          interactionId: id,
+          following,
         }));
       },
     },

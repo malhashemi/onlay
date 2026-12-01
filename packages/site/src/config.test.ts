@@ -33,8 +33,10 @@ describe("the page's config", () => {
     if (!process.env.ONLAY_SERVICE_ORIGIN) expect(SERVICE_ORIGIN).toBe("https://app.onlay.dev");
   });
 
-  test("leads the install buttons to /install until the store listing is live", () => {
-    expect(STORE_LISTED).toBe(false);
-    expect(installHref()).toBe("/install");
+  test("leads the install buttons to the Chrome Web Store listing, which is live", () => {
+    expect(STORE_LISTED).toBe(true);
+    expect(installHref()).toBe(
+      "https://chromewebstore.google.com/detail/ifolhmiajgkaecdfghbnkchpeibajnbj",
+    );
   });
 });

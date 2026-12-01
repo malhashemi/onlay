@@ -10,6 +10,7 @@
 
 interface RowLike {
   interactionId: string;
+  because?: unknown;
 }
 
 /** Whose Inbox the kept lists are. */
@@ -58,8 +59,12 @@ export function attentionAnswer(
 } {
   const kept = keptLists<{ needsYou?: RowLike[]; waiting?: RowLike[] }>(stored, currentGeneration);
   if (!kept) return { personId: null, attention: null };
+  // Ids and the reason's tag (a closed set: "new reply", "mentioned you", …), never the rows' text.
   const ids = (rows: RowLike[] | undefined) =>
-    (rows ?? []).map((r) => ({ interactionId: r.interactionId }));
+    (rows ?? []).map((r) => ({
+      interactionId: r.interactionId,
+      ...(typeof r.because === "string" ? { because: r.because.slice(0, 64) } : {}),
+    }));
   return {
     personId: kept.personId,
     attention: { needsYou: ids(kept.lists.needsYou), waiting: ids(kept.lists.waiting) },

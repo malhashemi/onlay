@@ -91,6 +91,25 @@ export interface InteractionState {
   /** Of those, the ones the share itself made participants (removed with the share). */
   shareJoined?: string[];
   /**
+   * Per person, the newest message number (`m<N>`) they have seen by opening
+   * the thread themselves (never their agent). A followed thread's new
+   * messages up to it no longer need them. Server-side; never on the wire,
+   * and never told to anyone else.
+   */
+  seenUpTo?: Record<string, number>;
+  /**
+   * Participants who stopped following this thread: new messages give them no
+   * "new reply" until they follow again (by their own act, by writing in it,
+   * or by being mentioned in it). Server-side; only the person learns theirs.
+   */
+  unfollowed?: string[];
+  /**
+   * The newest message number when following began in this thread: 0 for a
+   * thread made since, the thread's count then for one made before (a
+   * journaled marker, `int-follow-start`). Absent until marked.
+   */
+  followFrom?: number;
+  /**
    * Who last anchored or re-anchored it, when that wasn't at creation: their
    * extension supplies the markup of the block it now sits on (round 2, S13).
    * Server-side only; never on the wire.
@@ -192,6 +211,11 @@ export interface InteractionCreateInput {
   batch?: MutationProgram;
   /** The creating client's correlation id (`interaction-create` / `variant-create` `nonce`). */
   nonce?: string;
+  /**
+   * 0 when made since following began (every create now says so); absent in a
+   * create journaled before it, which a later `int-follow-start` marks.
+   */
+  followFrom?: number;
 }
 
 export type CreateInteractionResult =
@@ -312,6 +336,7 @@ export function createInteraction(
     ...change,
     createdAt: now,
     ...(input.nonce !== undefined ? { createNonce: input.nonce } : {}),
+    ...(input.followFrom !== undefined ? { followFrom: input.followFrom } : {}),
   };
   return {
     ok: true,
@@ -367,24 +392,127 @@ export function addMessage(
     ...(input.agent && !input.system ? { agent: true } : {}),
     ...(input.clientId !== undefined && !input.system ? { clientId: input.clientId } : {}),
   };
+  return {
+    state: appendMessage(s, msg, input.member === true, now),
+    added: true,
+    msg,
+  };
+}
+
+/**
+ * One message joins the thread — shared by enqueue and replay, so both agree.
+ * Its author (unless it is a system note) and everyone it mentions take part;
+ * the person's own message (never their agent's) pays a share debt and makes
+ * them follow again, and a mention makes the person mentioned follow again.
+ */
+function appendMessage(
+  s: InteractionState,
+  msg: RawThreadMsg,
+  member: boolean,
+  now: number,
+): InteractionState {
+  const msgSeq = Math.max(s.msgSeq, msgNumber(msg));
+  if (msg.system)
+    return agentWorkAfterMessage({ ...s, thread: [...s.thread, msg], msgSeq }, msg, member, now);
+  const mentioned = [...mentionedActorIds(msg.body), ...replyTargetAuthor(s.thread, msg.replyTo)];
   const appended: InteractionState = {
     ...s,
     thread: [...s.thread, msg],
-    msgSeq: s.msgSeq + 1,
-    participants: input.system
-      ? s.participants
-      : addParticipants(s.participants, [
-          input.authorId,
-          ...mentionedActorIds(input.body),
-          ...replyTargetAuthor(s.thread, replyTo),
-        ]),
+    msgSeq,
+    participants: addParticipants(s.participants, [msg.authorId, ...mentioned]),
   };
-  const next = agentWorkAfterMessage(appended, msg, input.member === true, now);
+  const refollow = msg.agent ? mentioned : [msg.authorId, ...mentioned];
+  const next = followAgain(agentWorkAfterMessage(appended, msg, member, now), refollow);
   // Only the person's own message pays a share debt; their agent's does not.
+  return msg.agent ? next : shareSeen(next, msg.authorId);
+}
+
+/** The number in a message id (`m12` → 12); 0 for one that has none. */
+export function msgNumber(m: { msgId: string }): number {
+  const n = Number.parseInt(m.msgId.slice(1), 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/* ── following (a thread's new messages reach the people who took part) ── */
+
+/** Does this person follow the thread: they took part and did not stop following. */
+export function follows(s: InteractionState, personId: string): boolean {
+  return s.participants.includes(personId) && !(s.unfollowed ?? []).includes(personId);
+}
+
+/** These people follow the thread again (a repeat changes nothing). */
+function followAgain(s: InteractionState, personIds: readonly string[]): InteractionState {
+  const was = s.unfollowed;
+  if (!was || !personIds.some((id) => was.includes(id))) return s;
+  const unfollowed = was.filter((id) => !personIds.includes(id));
+  const { unfollowed: _u, ...rest } = s;
+  return unfollowed.length > 0 ? { ...rest, unfollowed } : rest;
+}
+
+export type SetFollowingResult =
+  | { state: InteractionState; changed: boolean; ok: true }
+  | { state: InteractionState; ok: false; reason: "not-participant" };
+
+/**
+ * The person stops following the thread, or follows it again: their own act,
+ * never their agent's (the server refuses an agent). Only someone who took
+ * part follows; a repeat changes nothing.
+ */
+export function setFollowing(
+  s: InteractionState,
+  personId: string,
+  following: boolean,
+): SetFollowingResult {
+  if (!s.participants.includes(personId)) return { state: s, ok: false, reason: "not-participant" };
+  if (follows(s, personId) === following) return { state: s, changed: false, ok: true };
+  if (following) return { state: followAgain(s, [personId]), changed: true, ok: true };
   return {
-    state: input.system || input.agent ? next : shareSeen(next, input.authorId),
-    added: true,
-    msg,
+    state: { ...s, unfollowed: [...(s.unfollowed ?? []), personId] },
+    changed: true,
+    ok: true,
+  };
+}
+
+/**
+ * The person saw the thread up to message number `upTo` (default: all of
+ * it) by opening it themselves. Only moves forward, never past the thread's
+ * newest message; a repeat changes nothing.
+ */
+export function markSeen(s: InteractionState, personId: string, upTo?: number): InteractionState {
+  const to = Math.min(upTo ?? s.msgSeq, s.msgSeq);
+  const prev = s.seenUpTo?.[personId] ?? 0;
+  if (to <= prev) return s;
+  return { ...s, seenUpTo: { ...(s.seenUpTo ?? {}), [personId]: to } };
+}
+
+/**
+ * Following begins in a thread made before it: messages up to `upTo` reach
+ * people only by the rule they were written under. Only once; a thread made
+ * since has begun at 0.
+ */
+export function startFollowing(s: InteractionState, upTo: number): InteractionState {
+  if (s.followFrom !== undefined) return s;
+  return { ...s, followFrom: upTo };
+}
+
+/**
+ * A person who can no longer see the thread (left, deleted): what they saw
+ * and whether they followed go with them (the space removes their own events
+ * too, so replay agrees).
+ */
+export function forgetPerson(s: InteractionState, personId: string): InteractionState {
+  const seen = s.seenUpTo !== undefined && personId in s.seenUpTo;
+  const off = (s.unfollowed ?? []).includes(personId);
+  if (!seen && !off) return s;
+  const { seenUpTo: _s, unfollowed: _u, ...rest } = s;
+  const seenUpTo = Object.fromEntries(
+    Object.entries(s.seenUpTo ?? {}).filter(([id]) => id !== personId),
+  );
+  const unfollowed = (s.unfollowed ?? []).filter((id) => id !== personId);
+  return {
+    ...rest,
+    ...(Object.keys(seenUpTo).length > 0 ? { seenUpTo } : {}),
+    ...(unfollowed.length > 0 ? { unfollowed } : {}),
   };
 }
 
@@ -446,11 +574,16 @@ export function editMessage(
   const thread = s.thread.map((m) =>
     m.msgId === input.msgId ? { ...m, body: input.body, editedAt: now } : m,
   );
-  const edited: InteractionState = {
-    ...s,
-    thread,
-    participants: addParticipants(s.participants, mentionedActorIds(input.body)),
-  };
+  // Someone the edit newly mentions follows the thread again, as a new message's mention would.
+  const before = new Set(mentionedActorIds(msg.body));
+  const edited: InteractionState = followAgain(
+    {
+      ...s,
+      thread,
+      participants: addParticipants(s.participants, mentionedActorIds(input.body)),
+    },
+    mentionedActorIds(input.body).filter((id) => !before.has(id)),
+  );
   const asks =
     input.member === true && !msg.agent && !mentionsAgent(msg.body) && mentionsAgent(input.body);
   return {
@@ -1253,6 +1386,13 @@ export type InteractionJournalEntry =
   | { k: "int-share-add"; ts: number; id: string; personId: string }
   | { k: "int-share-remove"; ts: number; id: string; personId: string }
   | { k: "int-share-seen"; ts: number; id: string; personId: string }
+  /** The person opened the thread and saw it up to message number `upTo` (`markSeen`). */
+  | { k: "int-seen"; ts: number; id: string; personId: string; upTo: number }
+  /** The person stopped following the thread, or followed it again (`setFollowing`). */
+  | { k: "int-follow"; ts: number; id: string; personId: string; following: boolean }
+  /** Following began in a thread made before it (`startFollowing`). */
+  | { k: "int-follow-start"; ts: number; id: string; upTo: number }
+
   /** `requestedBy`: who the pick's agent work is for when not the picker (a guest's pick). */
   | { k: "int-pick"; ts: number; id: string; actorId: string; requestedBy?: string }
   /**
@@ -1297,6 +1437,9 @@ const INT_KINDS = new Set([
   "int-share-add",
   "int-share-remove",
   "int-share-seen",
+  "int-seen",
+  "int-follow",
+  "int-follow-start",
   "int-agent-request",
   "int-agent-take",
   "int-agent-release",
@@ -1340,21 +1483,19 @@ export function replayInteractions(
     const prev = out.get(e.id);
     if (!prev) continue;
     switch (e.k) {
-      case "int-msg": {
-        // direct re-append preserving the recorded msgId (mirror of enqueue)
-        const msgSeq = Math.max(prev.msgSeq, Number.parseInt(e.msg.msgId.slice(1), 10) || 0);
-        const participants = e.msg.system
-          ? prev.participants
-          : addParticipants(prev.participants, [
-              e.msg.authorId,
-              ...mentionedActorIds(e.msg.body),
-              // reply-target author joins on replay exactly as at enqueue time
-              ...replyTargetAuthor(prev.thread, e.msg.replyTo),
-            ]);
-        const appended = { ...prev, thread: [...prev.thread, e.msg], msgSeq, participants };
-        out.set(e.id, agentWorkAfterMessage(appended, e.msg, e.member === true, e.ts));
+      case "int-msg":
+        // direct re-append preserving the recorded msgId, through enqueue's own rule
+        out.set(e.id, appendMessage(prev, e.msg, e.member === true, e.ts));
         break;
-      }
+      case "int-seen":
+        out.set(e.id, markSeen(prev, e.personId, e.upTo));
+        break;
+      case "int-follow":
+        out.set(e.id, setFollowing(prev, e.personId, e.following).state);
+        break;
+      case "int-follow-start":
+        out.set(e.id, startFollowing(prev, e.upTo));
+        break;
       case "int-msg-edit":
         out.set(
           e.id,

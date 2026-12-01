@@ -93,9 +93,9 @@ function indexScreen(ctx: AppCtx): Screen {
     nav.append(navRow("Server", "Workspace creation and super admins", go(ctx, "deployment")));
   }
   nav.append(navRow("Agent", "Connect an agent to Onlay", go(ctx, "agent")));
-  // The install steps are a page of the service, outside the app: a new tab.
+  // The install page leads with the Chrome Web Store, then the unpacked build: a new tab.
   nav.append(
-    navRow("Extension", "Install Onlay in Chrome", () => {
+    navRow("Extension", "Add to Chrome or install the unpacked build", () => {
       window.open(`${siteOrigin(ctx)}/install`, "_blank", "noopener");
     }),
   );

@@ -36,6 +36,8 @@ import {
   LAST_SPACE_KEY,
   type InteractionSnap as Snapshot,
 } from "./overlay/app";
+import { type ArrivalItem, arrivalWhere, createArrivalCard } from "./overlay/arrival-card";
+import { receiveArrival } from "./overlay/arrival-receiver";
 import { createBatchTray } from "./overlay/batch";
 import { captureQueueBusy, captureSnapshot, registerPreviewGuard } from "./overlay/capture";
 import { bindCapture } from "./overlay/capture/binding";
@@ -69,17 +71,10 @@ import { createComposerWindow } from "./overlay/composer-window";
 import type { ComposerVia } from "./overlay/composers";
 import { copiedStore, copyRound, pendingForAgent } from "./overlay/copy-agent";
 import { copyElement } from "./overlay/copy-element";
-import {
-  applyUiZoom,
-  avatar,
-  el,
-  installSheet,
-  makeToast,
-  placeBox,
-  stampTheme,
-} from "./overlay/dom";
+import { applyUiZoom, el, installSheet, makeToast, placeBox, stampTheme } from "./overlay/dom";
 import { preserveFocus, restoreDrafts, setDraftScope } from "./overlay/drafts";
 import { cancelDrags, installDragIsolation } from "./overlay/drag-router";
+import { createFollowStore, type FollowDeps } from "./overlay/follow";
 import {
   acceptKept,
   acceptOps,
@@ -101,8 +96,8 @@ import { dropHost, hostInPlace, type MountedHost, mountHost, publishHider } from
 import { createInteractionModal, type ModalRef } from "./overlay/interaction-modal";
 import { chromeShownStore, createKeptLayer } from "./overlay/kept-layer";
 import { recoverKept } from "./overlay/kept-recovery";
-import { KINDS } from "./overlay/kinds";
 import { createLauncherOrb, createPrefsPosStore } from "./overlay/launcher";
+import { needsTotalFrom } from "./overlay/needs-total";
 import { ownsEditHere } from "./overlay/ownership";
 import { pageKey, samePage } from "./overlay/page-url";
 import type { PersonView } from "./overlay/people";
@@ -110,6 +105,7 @@ import { createPinLayer } from "./overlay/pins";
 import { createRemountGate } from "./overlay/remount-gate";
 import { mayFulfilFreshLook } from "./overlay/resnap-model";
 import { sanitizeElement } from "./overlay/sanitize";
+import { createSeenTracker, newestShown } from "./overlay/seen-mark";
 import { SHADOW_MODE } from "./overlay/shadow-mode";
 import { createChordDispatcher } from "./overlay/shortcuts";
 import { noteInteractionSpace, spaceOfInteraction, spaceOfSet } from "./overlay/space-of";
@@ -421,15 +417,85 @@ declare global {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") resumeVariantPasses(variantPassDeps());
     });
+    // ── following: what this person follows, as the space told them alone ──
+    const follow = createFollowStore();
+    const followDeps: FollowDeps = {
+      state: (id) => follow.get(id),
+      set: (id, spaceId, following) =>
+        callInteraction(spaceId, id, "follow", { following }).then((ok) => {
+          if (ok) follow.set(id, following);
+          return ok;
+        }),
+      say: (text) => toast(text),
+    };
+
+    /** One by-id write through the service worker (off-page safe); true once the space took it. */
+    function callInteraction(
+      spaceId: string,
+      id: string,
+      op: "follow" | "seen",
+      body: Record<string, unknown>,
+    ): Promise<boolean> {
+      try {
+        return chrome.runtime.sendMessage({ type: "interactionCall", spaceId, id, op, body }).then(
+          (res: { ok?: boolean } | undefined) => res?.ok === true,
+          () => false,
+        );
+      } catch {
+        return Promise.resolve(false); // stale context (F-053)
+      }
+    }
+
+    // ── seeing what is open: a new message in the thread the person has open,
+    // on a visible tab, is marked seen (their own act; never broadcast) ──
+    /** What each open thread has had marked seen (moves on only once the space took it). */
+    const seen = createSeenTracker({
+      send: (spaceId, id, upTo) => callInteraction(spaceId, id, "seen", { upTo }),
+    });
+    /** The thread as an open surface shows it now (what the person can read), or null. */
+    function shownThread(id: string): Snapshot | null {
+      if (thread.isOpen() && thread.currentId() === id)
+        return app.byId(id) ?? frameOwner(id)?.snap ?? null;
+      // A modal stepped aside for a pick shows nothing.
+      if (modal.isOpen() && !modalAside && modal.currentId() === id) return modal.shown();
+      return null;
+    }
+    /** The threads open in this tab's surfaces, as they show them. */
+    function openShownThreads(): Snapshot[] {
+      const ids = new Set<string>();
+      if (thread.isOpen()) {
+        const id = thread.currentId();
+        if (id) ids.add(id);
+      }
+      if (modal.isOpen()) {
+        const id = modal.currentId();
+        if (id) ids.add(id);
+      }
+      return [...ids].map(shownThread).filter((s): s is Snapshot => s !== null);
+    }
+    function markOpenSeen(): void {
+      if (!isTopFrame || document.visibilityState !== "visible") return;
+      for (const s of openShownThreads())
+        seen.showing({ id: s.id, spaceId: s.spaceId, shown: newestShown(s.thread) });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      markOpenSeen();
+      // An off-page thread open in the modal is read again, now that it shows.
+      modal.remoteTick();
+    });
+
     // The private surfaces (thread panel, composer window, modal, command bar)
     // are made from these deps: a remount makes fresh ones in the new host
     // rather than carrying the old nodes across (C-2).
     const threadDeps: Parameters<typeof createThreadPanel>[1] = {
       onOpened: (id) => {
         const spaceId = app.byId(id)?.spaceId ?? spaceOfInteraction(id);
+        seen.opened(id);
         // Gone for this person (R3-C8): the panel closes with a note.
         if (spaceId) readById(spaceId, id, () => closeThreadIfGone(id));
       },
+      follow: followDeps,
       renderVariantSet: (setId, mount) => variants.openSet(setId, mount),
       onReanchor: (id) => startReanchor(id),
       onFreshLook: (id) => startFreshLook(id),
@@ -543,26 +609,28 @@ declare global {
 
     // ── the command bar ──
     /** The Inbox merged across spaces (`/api/inbox` through the SW; fail-soft null). */
-    function fetchAttention(): Promise<AttentionLists | null> {
+    function fetchAttention(cached = false): Promise<AttentionLists | null> {
       try {
-        return chrome.runtime.sendMessage({ type: "getInbox" }).then(
-          (res: { ok?: boolean; attention?: AttentionLists | null } | undefined) => {
-            const a = res?.ok ? res.attention : null;
-            if (!a) return null;
-            const lists = {
-              needsYou: a.needsYou ?? [],
-              waiting: a.waiting ?? [],
-              recent: a.recent ?? [],
-            };
-            for (const r of [...lists.needsYou, ...lists.waiting, ...lists.recent])
-              noteInteractionSpace(r.interactionId, r.spaceId);
-            // The thread's header and the pins say what this Inbox says.
-            app._setAttention(lists, app.selfId());
-            app.requestRender();
-            return lists;
-          },
-          () => null,
-        );
+        return chrome.runtime
+          .sendMessage({ type: "getInbox", ...(cached ? { cached: true } : {}) })
+          .then(
+            (res: { ok?: boolean; attention?: AttentionLists | null } | undefined) => {
+              const a = res?.ok ? res.attention : null;
+              if (!a) return null;
+              const lists = {
+                needsYou: a.needsYou ?? [],
+                waiting: a.waiting ?? [],
+                recent: a.recent ?? [],
+              };
+              for (const r of [...lists.needsYou, ...lists.waiting, ...lists.recent])
+                noteInteractionSpace(r.interactionId, r.spaceId);
+              // The thread's header and the pins say what this Inbox says.
+              app._setAttention(lists, app.selfId());
+              app.requestRender();
+              return lists;
+            },
+            () => null,
+          );
       } catch {
         return Promise.resolve(null); // stale context (F-053)
       }
@@ -574,8 +642,11 @@ declare global {
      * count follow it, as the Inbox does. Read at sign-in and after each
      * Inbox refresh (`attention-updated`); until it lands, waitingOn stands in.
      */
+    /** Everything that needs the person, every space (the service worker's count), once known. */
+    let needsYouTotal: number | null = null;
     function pullAttention(): void {
       if (!signedIn || !ownsBlocks) return;
+      const asked = { generation: accountGeneration(), personId: app.selfId() };
       try {
         void chrome.runtime.sendMessage({ type: "getAttention" }).then(
           (
@@ -583,10 +654,21 @@ declare global {
               | {
                   personId?: string | null;
                   attention?: Parameters<typeof app._setAttention>[0];
+                  needsYouCount?: unknown;
                 }
               | undefined,
           ) => {
-            if (!res?.attention) return;
+            // Taken only for the person and account it was asked for, still signed in now.
+            const total = needsTotalFrom(res, asked, {
+              generation: accountGeneration(),
+              personId: app.selfId(),
+            });
+            if (total === "late") return;
+            needsYouTotal = total;
+            if (!res?.attention) {
+              app.requestRender();
+              return;
+            }
             app._setAttention(res.attention, res.personId ?? null);
             app.requestRender();
           },
@@ -598,14 +680,20 @@ declare global {
     }
 
     /** An explicit open: the by-id read the server counts as this person opening it. */
-    function readById(spaceId: string, id: string, onGone?: () => void): void {
+    function readById(spaceId: string, id: string, onGone?: () => void, peek = false): void {
       try {
-        void chrome.runtime.sendMessage({ type: "getInteraction", spaceId, id }).then(
-          (res: { notFound?: boolean } | undefined) => {
-            if (res?.notFound === true) onGone?.();
-          },
-          () => {},
-        );
+        void chrome.runtime
+          .sendMessage({ type: "getInteraction", spaceId, id, ...(peek ? { peek: true } : {}) })
+          .then(
+            (res: { notFound?: boolean; following?: unknown } | undefined) => {
+              if (res?.notFound === true) onGone?.();
+              if (typeof res?.following === "boolean") {
+                follow.set(id, res.following);
+                app.requestRender();
+              }
+            },
+            () => {},
+          );
       } catch {
         /* stale context */
       }
@@ -615,17 +703,26 @@ declare global {
     function fetchInteraction(
       spaceId: string,
       id: string,
+      peek = false,
     ): Promise<Snapshot | "not_found" | undefined> {
       try {
-        return chrome.runtime.sendMessage({ type: "getInteraction", spaceId, id }).then(
-          (res: { ok?: boolean; interaction?: unknown; notFound?: boolean } | undefined) =>
-            res?.ok && res.interaction
-              ? ({ ...(res.interaction as object), spaceId } as Snapshot)
-              : res?.notFound === true
-                ? "not_found"
-                : undefined,
-          () => undefined,
-        );
+        return chrome.runtime
+          .sendMessage({ type: "getInteraction", spaceId, id, ...(peek ? { peek: true } : {}) })
+          .then(
+            (
+              res:
+                | { ok?: boolean; interaction?: unknown; notFound?: boolean; following?: unknown }
+                | undefined,
+            ) => {
+              if (typeof res?.following === "boolean") follow.set(id, res.following);
+              return res?.ok && res.interaction
+                ? ({ ...(res.interaction as object), spaceId } as Snapshot)
+                : res?.notFound === true
+                  ? "not_found"
+                  : undefined;
+            },
+            () => undefined,
+          );
       } catch {
         return Promise.resolve(undefined);
       }
@@ -715,7 +812,9 @@ declare global {
 
     const modalDeps: Parameters<typeof createInteractionModal>[1] = {
       // An off-page row's load is already the by-id read; a local one is not.
+      follow: followDeps,
       onOpened: (ref) => {
+        seen.opened(ref.interactionId);
         if (app.byId(ref.interactionId) || frameOwner(ref.interactionId))
           readById(ref.spaceId, ref.interactionId, () => {
             if (!modal.isOpen() || modal.currentId() !== ref.interactionId) return;
@@ -726,7 +825,13 @@ declare global {
       load: (ref) => {
         const local = app.byId(ref.interactionId) ?? frameOwner(ref.interactionId)?.snap;
         if (local) return Promise.resolve(local);
-        return fetchInteraction(ref.spaceId, ref.interactionId).then((s) => s ?? null);
+        // Read again while the tab is hidden, or the modal stepped aside for a
+        // pick, it is not the person seeing it.
+        return fetchInteraction(
+          ref.spaceId,
+          ref.interactionId,
+          document.visibilityState !== "visible" || modalAside,
+        ).then((s) => s ?? null);
       },
       send: sendRouted,
       onAnchor: (ref) => startAnchorPlace(ref),
@@ -834,102 +939,42 @@ declare global {
     // Copy times load once; a repaint then shows "changed since copied".
     copiedStore(() => app.requestRender());
 
-    // ── announcements: a NEW needs-you id introduces itself exactly once ──
-    const announceCard = el("div", "announce-card");
-    let announceRef: ModalRef | null = null;
-    let announceTimer: ReturnType<typeof setTimeout> | null = null;
-    announceCard.addEventListener("click", (e) => {
-      if (!e.isTrusted) return;
-      announceCard.style.display = "none";
-      if (announceRef) modal.open(announceRef);
+    // ── the arrival card: something new rises from the orb, once (sw/arrivals.ts decides) ──
+    /** The orb is in this document (the top frame, once mounted). */
+    let orbMounted = false;
+    const arrivalCard = createArrivalCard({
+      person: (id, spaceId) => app.person(id, spaceId),
+      where: (item) =>
+        arrivalWhere(item, {
+          onThisPage:
+            app.byId(item.interactionId) !== undefined || frameOwner(item.interactionId) !== null,
+          multiSpace: app.multiSpace(),
+          spaceName: app.space(item.spaceId)?.name ?? "",
+        }),
+      anchor: () => (orbMounted ? orb.rect() : null),
+      open: (item) => openArrival(item),
+      openInbox: () => commandBar.open("inbox"),
     });
 
-    function showAnnounce(
-      rows: Array<{
-        interactionId: string;
-        spaceId: string;
-        kind: string;
-        text: string;
-        fromActorId: string;
-        url?: string;
-        unanchored?: boolean;
-        anchorLost?: boolean;
-      }>,
-    ): void {
-      const first = rows[0];
-      if (!first) return;
-      while (announceCard.firstChild) announceCard.removeChild(announceCard.firstChild);
-      const actor = app.person(first.fromActorId);
-      announceCard.appendChild(avatar(actor, "md"));
-      const main = el("div", "announce-main");
-      const kindSpec = KINDS[first.kind as keyof typeof KINDS];
-      const label = kindSpec ? kindSpec.label : "Interaction";
-      main.appendChild(el("div", "announce-title", `${actor.name} · ${label} needs you`));
-      const meta = el("div", "announce-meta");
-      if (kindSpec) {
-        const chip = el("span", `chip chip-kind ${kindSpec.cls}`, kindSpec.label);
-        meta.appendChild(chip);
+    /** Open an arrival's thread the way the Inbox opens a row (this counts as opening it). */
+    function openArrival(item: ArrivalItem): void {
+      noteInteractionSpace(item.interactionId, item.spaceId);
+      const owner = frameOwner(item.interactionId);
+      if (owner) {
+        openFrameThread(owner.documentId, item.interactionId, item.spaceId, owner.url);
+        return;
       }
-      meta.appendChild(el("span", "q-context", first.text.slice(0, 60)));
-      if (rows.length > 1)
-        meta.appendChild(el("span", "announce-more", `+${rows.length - 1} more in Inbox`));
-      main.appendChild(meta);
-      announceCard.appendChild(main);
-      announceRef = {
-        interactionId: first.interactionId,
-        spaceId: first.spaceId,
-        ...(first.url !== undefined ? { url: first.url } : {}),
-        ...(first.unanchored ? { unanchored: true } : {}),
-        ...(first.anchorLost ? { anchorLost: true } : {}),
-      };
-      announceCard.style.display = "flex";
-      orb.ping();
-      if (announceTimer) clearTimeout(announceTimer);
-      announceTimer = setTimeout(() => {
-        announceCard.style.display = "none";
-      }, 6000);
-    }
-
-    /**
-     * Fires on attention snapshot changes: ids newly ENTERING the needs-you set
-     * announce once (a seen-set in session storage dedups across churn and
-     * tabs); reorders and refreshes never re-announce (UX-6).
-     */
-    async function diffAnnounce(): Promise<void> {
-      if (!isTopFrame || document.visibilityState !== "visible") return;
-      try {
-        const got = (await chrome.storage.session.get(["attention", "announcedNeeds"])) as {
-          attention?: {
-            needsYou?: Array<{
-              interactionId: string;
-              spaceId: string;
-              kind: string;
-              text: string;
-              fromActorId: string;
-              url?: string;
-              unanchored?: boolean;
-              anchorLost?: boolean;
-            }>;
-          };
-          announcedNeeds?: string[];
-        };
-        const needs = got.attention?.needsYou ?? [];
-        const seen = new Set(got.announcedNeeds ?? []);
-        const fresh = needs.filter((r) => !seen.has(r.interactionId));
-        const nextSeen = needs.map((r) => r.interactionId);
-        // the seen-set follows the CURRENT needs set (ids that leave and return
-        // legitimately re-announce — they need you again)
-        await chrome.storage.session.set({ announcedNeeds: nextSeen });
-        if (
-          fresh.length > 0 &&
-          seen.size + nextSeen.length > 0 &&
-          got.announcedNeeds !== undefined
-        ) {
-          showAnnounce(fresh);
-        }
-      } catch {
-        /* stale context / no storage — announcements just stay quiet */
+      const local = app.byId(item.interactionId);
+      if (local) {
+        if (local.kind === "change") thread.open(item.interactionId);
+        else modal.open({ interactionId: item.interactionId, spaceId: item.spaceId, local: true });
+        return;
       }
+      modal.open({
+        interactionId: item.interactionId,
+        spaceId: item.spaceId,
+        ...(item.url !== undefined ? { url: item.url } : { unanchored: true }),
+      });
     }
 
     // ── the launcher orb ──
@@ -957,11 +1002,20 @@ declare global {
         batch.element,
         commandBar.element,
         modal.element,
-        announceCard,
+        arrivalCard.live,
+        arrivalCard.element,
         orb.element, // after the bar: the orb rides above the backdrop
       );
       void orb.restore();
-      window.addEventListener("resize", () => orb.reclamp(), { passive: true });
+      orbMounted = true;
+      window.addEventListener(
+        "resize",
+        () => {
+          orb.reclamp();
+          arrivalCard.place();
+        },
+        { passive: true },
+      );
     } else {
       // sub-frames still show pins/rings for their own elements
       shadow.append(pins.layer, pins.ring);
@@ -980,34 +1034,26 @@ declare global {
         modal.refresh();
         renderBadge();
       });
+      markOpenSeen();
     });
-
-    // The SW's fresh attention sync lands in session storage after the bar
-    // opened on the cached snapshot — relay it so an open queue never lies.
-    try {
-      chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === "session" && changes.attention) {
-          commandBar.refreshAttention();
-          void diffAnnounce();
-        }
-      });
-    } catch {
-      // stale extension context (F-053) — the refresh hint handles it
-    }
 
     function isLive(state: string): boolean {
       return ["open", "answered", "kept", "working", "implemented", "verifying"].includes(state);
     }
 
-    /** Needs-you count on the orb (runs on every render), by the Inbox's rule. */
+    /**
+     * Everything that needs the person, on the orb (runs on every render): the
+     * count the service worker's last Inbox read gave (every space, the
+     * toolbar badge's), and this page's by the Inbox's rule until it has one.
+     */
     function renderBadge(): void {
       if (!isTopFrame) return;
-      const n = app.selfId()
+      const onPage = app.selfId()
         ? [...app.interactions(), ...frameInteractions()].filter(
             (s) => isLive(s.state) && app.needsYou(s),
           ).length
         : 0;
-      orb.setBadge(n);
+      orb.setBadge(app.selfId() ? (needsYouTotal ?? onPage) : 0);
       orb.setKeptShown(
         layer.shownCount() + [...frameKept.values()].reduce((n, k) => n + k.shown, 0),
       );
@@ -1156,6 +1202,10 @@ declare global {
       // Inherit again, never "visible": an explicit value would show the modal
       // through a host that is hidden for a capture.
       modal.element.style.visibility = "";
+      // What it shows is seen from now: an off-page thread is read again, as
+      // the person's own read, and a page-local one marks what it shows.
+      modal.remoteTick();
+      markOpenSeen();
     }
 
     /** Abort a pending token-editor block pick (mode change / Escape). */
@@ -1180,6 +1230,12 @@ declare global {
         () => composerWin.close(),
         () => thread.close(),
         () => modal.close(),
+        () => arrivalCard.dismiss(),
+        () => {
+          follow.clear();
+          seen.forget();
+          needsYouTotal = null;
+        },
         () => setMode("off"),
       ]) {
         try {
@@ -1904,6 +1960,8 @@ declare global {
       interactions: Snapshot[];
       kept?: KeptEdit[];
       keptOmitted?: string[];
+      notFollowing?: string[];
+      followUnknown?: boolean;
     }): void {
       if (!ownsBlocks) return;
       // Every snapshot is a space's: an untagged frame has nowhere to go.
@@ -1921,6 +1979,9 @@ declare global {
               .map((s) => s.id),
           )
         : null;
+      // Which of them this reader stopped following: their own frame says (theirs
+      // alone), noted before the snapshots render so the controls show it.
+      follow.noteFrame(scoped, app.selfId(), msg.notFollowing, msg.followUnknown === true);
       app._setInteractions(spaceId, scoped);
       // These snapshots are as of the newest access revision this frame knows (3-F5).
       snapRev.set(spaceId, knownRev.get(spaceId) ?? 0);
@@ -2083,6 +2144,8 @@ declare global {
       // Drafts and what is open belong to that account too (2-M1): the next
       // person on this tab finds none of them.
       setDraftScope(next);
+      // Another account's count is not this one's (the next read says).
+      if (prev !== next) needsYouTotal = null;
       if (prev !== next && statusApplied) closePrivateSurfaces();
       // The tray's edits, their previews and the Edit a failed send was
       // retrying into belong to that account too, in every frame (2-E2).
@@ -2185,7 +2248,8 @@ declare global {
               const id = thread.isOpen() ? thread.currentId() : null;
               return id ? { id, spaceId: app.byId(id)?.spaceId ?? spaceOfInteraction(id) } : null;
             },
-            readById: (sp, id, gone) => readById(sp, id, gone),
+            // An automatic re-read after an access change: a peek, never the person seeing it.
+            readById: (sp, id, gone) => readById(sp, id, gone, true),
             closeIfStill: (id) => closeThreadIfGone(id),
             resync: () => {
               if (!connected) return;
@@ -2213,8 +2277,10 @@ declare global {
           modal.remoteTick();
           return;
         case "attention-updated":
-          // The service worker read the Inbox anew: headers and pins follow it.
+          // The service worker read the Inbox anew: headers and pins follow it,
+          // and so does an open Inbox (from the copy it kept: no server call).
           pullAttention();
+          if (commandBar.isOpen()) commandBar.refreshAttention(true);
           return;
         case "interaction-receipt":
           // A refused react must revert its optimistic paint — re-pull truth.
@@ -2270,6 +2336,30 @@ declare global {
           onFrameMessage(msg);
           return;
       }
+    });
+    // An arrival the service worker chose this tab for (sw/arrivals.ts): shown
+    // only by a mounted, visible top frame, which says so; a thread open and
+    // showing here is marked seen instead of announced.
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg?.type !== "arrival") return false;
+      void receiveArrival(msg as Record<string, unknown>, {
+        ready: () => isTopFrame && orbMounted && signedIn && document.visibilityState === "visible",
+        generation: () => accountGeneration(),
+        accessRev: (spaceId) => (app.space(spaceId) ? (knownRev.get(spaceId) ?? 0) : null),
+        shownThread: (id) => shownThread(id)?.thread ?? null,
+        markSeen: (item) =>
+          item.msgId === undefined
+            ? Promise.resolve(false)
+            : callInteraction(item.spaceId, item.interactionId, "seen", { upTo: item.msgId }),
+        show: (batch) => {
+          arrivalCard.show(batch);
+          const up = arrivalCard.isShown() && arrivalCard.element.isConnected;
+          if (up) orb.ping();
+          return up;
+        },
+        now: () => Date.now(),
+      }).then(sendResponse, () => sendResponse({ handled: false }));
+      return true;
     });
     // The service worker's "is this document still here" (2-F5).
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

@@ -10,6 +10,7 @@ import {
   deleteMessage,
   discardSet,
   editMessage,
+  follows,
   heldByOther,
   type InteractionCreateInput,
   type InteractionJournalEntry,
@@ -17,7 +18,10 @@ import {
   isLive,
   type MutationKind,
   markImplemented,
+  markSeen,
   messageByClientId,
+  msgNumber,
+  needsYouReason,
   react,
   releaseAgentWork,
   reopenInteraction,
@@ -27,6 +31,8 @@ import {
   resolveSet,
   sendBatch,
   setChangeState,
+  setFollowing,
+  shareSeen,
   takeAgentWork,
   type VariantJournalEntry,
   type VariantSetState,
@@ -35,6 +41,7 @@ import {
   type Anchor,
   type ApiErrorCode,
   type AskPayload,
+  arrivalHeadline,
   type Caller,
   type ChangePayload,
   LIMITS,
@@ -46,7 +53,16 @@ import {
   type Token,
 } from "@onlay/protocol";
 import { pushOnMutation } from "./push";
-import { canSee, fanOut, fanOutVariantState, type Runtime, sendNotify } from "./runtime";
+import {
+  canSee,
+  credentialRevokedHere,
+  fanOut,
+  fanOutPersonal,
+  fanOutVariantState,
+  newVoicedMessage,
+  type Runtime,
+  sendNotices,
+} from "./runtime";
 
 /**
  * The shared mutation path. WebSocket frames and HTTP routes both funnel
@@ -230,14 +246,45 @@ export function systemNote(rt: Runtime, s: InteractionState, text: string): Inte
   return commit(rt, { k: "int-msg", ts: now, id: s.id, msg: r.msg }, r.state);
 }
 
-/** The one post-mutation choke point: per-socket fan-out, waits, push. */
+/** The one post-mutation choke point: per-socket fan-out, waits, notices, push. */
 export function afterMutation(
   rt: Runtime,
   prev: InteractionState | undefined,
   next: InteractionState,
 ): void {
   fanOut(rt, prev, next);
-  pushOnMutation(rt, prev, next);
+  const notices = noticesOf(prev, next, rt.clock.now());
+  if (notices.size > 0) sendNotices(rt, prev, next, notices);
+  pushOnMutation(rt, prev, next, notices);
+}
+
+/**
+ * Who is told of this mutation, and why: exactly the people whose needs-you
+ * entry for the thread just appeared or changed reason (the card and the
+ * Inbox agree), each with that reason; never the person who wrote the new
+ * message (their own agent's message can reach them).
+ */
+function noticesOf(
+  prev: InteractionState | undefined,
+  next: InteractionState,
+  now: number,
+): Map<string, NonNullable<ReturnType<typeof needsYouReason>>> {
+  const msg = newVoicedMessage(prev, next);
+  const people = new Set([
+    ...next.participants,
+    ...next.waitingOn,
+    ...(next.sharedWith ?? []),
+    ...(next.agentWork ? [next.agentWork.requestedBy] : []),
+  ]);
+  const out = new Map<string, NonNullable<ReturnType<typeof needsYouReason>>>();
+  for (const id of people) {
+    if (msg && id === msg.authorId && !msg.agent) continue;
+    const after = needsYouReason(next, id, now);
+    if (!after) continue;
+    const before = prev ? needsYouReason(prev, id, now) : null;
+    if (after !== before) out.set(id, after);
+  }
+  return out;
 }
 
 /* ── creation ─────────────────────────────────────────────────────── */
@@ -339,6 +386,8 @@ export function createOp(
     ...(input.body ? { body: checkedSpans(rt, caller, input.body) } : {}),
     ...(input.ask ? { ask: input.ask } : {}),
     ...(change ? { change } : {}),
+    // Following begins with the thread.
+    followFrom: 0,
     // A tray Edit asks for an agent when its batch is sent, not before.
     ...(change?.method === "manual-batch" ? { requestAgent: false } : {}),
   };
@@ -346,13 +395,6 @@ export function createOp(
   if (!created.ok) return refuse("invalid", created.reason, "The interaction is incomplete.");
   const state = commit(rt, { k: "int-create", ts: now, ...entry }, created.state);
   afterMutation(rt, undefined, state);
-  if (state.kind === "ask" && state.ask) {
-    sendNotify(rt, state, {
-      title: state.ask.question,
-      body: state.ask.context,
-      personIds: state.waitingOn,
-    });
-  }
   return { ok: true, state };
 }
 
@@ -539,6 +581,103 @@ export function reactOp(
   return { ok: true, state };
 }
 
+/* ── following and seen: each person's own, never their agent's ─────── */
+
+/**
+ * The caller as they stand now, for a write whose body took a while to read
+ * (`startedAt`, before it was read): a credential signed out meanwhile is
+ * refused, and access changed meanwhile is the new access.
+ */
+function stillAdmitted(
+  rt: Runtime,
+  caller: Caller,
+  startedAt: number | undefined,
+): Caller | (Refusal & { ok: false }) {
+  if (credentialRevokedHere(rt, caller))
+    return refuse("sign_in_required", "credential-revoked", "You were signed out. Sign in again.");
+  const update = rt.accessUpdates.get(caller.personId);
+  if (startedAt === undefined || !update || update.at < startedAt) return caller;
+  return update.access === null ? NOT_FOUND : { ...caller, access: update.access };
+}
+
+/**
+ * The person saw the thread up to `upTo` (a message of it, not deleted), else
+ * all of it: their own act from the extension or the web app. Pays a "shared
+ * with you" debt too. Only that person's sockets hear of it; nothing is
+ * broadcast.
+ */
+export function seenOp(
+  rt: Runtime,
+  caller0: Caller,
+  id: string,
+  upTo: string,
+  startedAt?: number,
+): Outcome<{ state: InteractionState }> {
+  if (caller0.class === "agent") return forbidden("agent");
+  const caller = stillAdmitted(rt, caller0, startedAt);
+  if ("ok" in caller) return caller;
+  const g = visible(rt, caller, id);
+  if (!g.ok) return g;
+  const target = g.s.thread.find((m) => m.msgId === upTo);
+  if (!target || target.deleted) return refuse("not_found", "unknown-message", "No such message.");
+  const state = markSeenBy(rt, caller.personId, g.s, msgNumber(target));
+  return { ok: true, state };
+}
+
+/** Journals what seeing the thread changes for this person, and tells only them. */
+export function markSeenBy(
+  rt: Runtime,
+  personId: string,
+  s: InteractionState,
+  upTo?: number,
+): InteractionState {
+  let state = s;
+  const now = rt.clock.now();
+  const paid = shareSeen(state, personId);
+  if (paid !== state)
+    state = commit(rt, { k: "int-share-seen", ts: now, id: s.id, personId }, paid);
+  const seen = markSeen(state, personId, upTo);
+  if (seen !== state)
+    state = commit(
+      rt,
+      { k: "int-seen", ts: now, id: s.id, personId, upTo: seen.seenUpTo?.[personId] ?? 0 },
+      seen,
+    );
+  if (state !== s) fanOutPersonal(rt, personId, state);
+  return state;
+}
+
+/**
+ * The person stops following the thread, or follows it again: their own act,
+ * never an agent's. Only someone taking part follows.
+ */
+export function followOp(
+  rt: Runtime,
+  caller0: Caller,
+  id: string,
+  following: boolean,
+  startedAt?: number,
+): Outcome<{ state: InteractionState; following: boolean }> {
+  if (caller0.class === "agent") return forbidden("agent");
+  const caller = stillAdmitted(rt, caller0, startedAt);
+  if ("ok" in caller) return caller;
+  const g = visible(rt, caller, id);
+  if (!g.ok) return g;
+  // An Ask's attention is its own: it is not followed.
+  if (g.s.kind === "ask") return conflict("not-followable", "An Ask isn't followed.");
+  const r = setFollowing(g.s, caller.personId, following);
+  if (!r.ok)
+    return conflict("not-participant", "Only people taking part in a thread can follow it.");
+  if (!r.changed) return { ok: true, state: g.s, following };
+  const state = commit(
+    rt,
+    { k: "int-follow", ts: rt.clock.now(), id, personId: caller.personId, following },
+    r.state,
+  );
+  fanOutPersonal(rt, caller.personId, state);
+  return { ok: true, state, following };
+}
+
 /* ── the ask control ──────────────────────────────────────────────── */
 
 export function answerOp(
@@ -629,13 +768,6 @@ export function reopenOp(
   );
   state = systemNote(rt, state, "Reopened");
   afterMutation(rt, g.s, state);
-  if (state.kind === "ask" && state.ask) {
-    sendNotify(rt, state, {
-      title: state.ask.question,
-      body: state.ask.context,
-      personIds: state.waitingOn,
-    });
-  }
   return { ok: true, state, changed: true };
 }
 
@@ -706,11 +838,6 @@ function toVerifying(rt: Runtime, s: InteractionState): InteractionState {
   if (!r.changed) return s;
   let state = commit(rt, { k: "int-state", ts: now, id: s.id, state: "verifying" }, r.state);
   state = systemNote(rt, state, "Edit ready to verify");
-  sendNotify(rt, state, {
-    title: state.change?.intent ?? "Edit",
-    body: "Ready to verify",
-    personIds: [state.authorId],
-  });
   return state;
 }
 

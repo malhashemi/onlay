@@ -142,6 +142,8 @@ function headersFor(method: string, json: boolean, personId = ""): Record<string
 /** Canonical cache key: path + sorted query. */
 function cacheKey(url: string): string {
   const u = new URL(url, "http://x");
+  // A peek reads the same thing as an open: one cached copy for both.
+  u.searchParams.delete("peek");
   const sorted = [...u.searchParams.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const qs = new URLSearchParams(sorted).toString();
   return qs ? `${u.pathname}?${qs}` : u.pathname;
@@ -477,6 +479,8 @@ export interface VariantSetSummary {
 export interface InteractionRead {
   interaction: RawInteractionSnapshot;
   kept?: KeptEdit;
+  /** Whether the reader follows it, for someone who took part (theirs alone). */
+  following?: boolean;
 }
 
 const sp = (spaceId: string, path: string): string => `/s/${spaceId}${path}`;
@@ -488,12 +492,27 @@ export function directory(
   return getJson(c, sp(spaceId, "/directory"));
 }
 
+/**
+ * A thread by id. Without `peek` it is the person seeing it (it clears a new
+ * reply, pays a share debt); a read while the tab is hidden peeks.
+ */
 export function interaction(
   c: ApiClient,
   spaceId: string,
   id: string,
+  opts: { peek?: boolean } = {},
 ): Promise<Result<InteractionRead>> {
-  return getJson(c, sp(spaceId, `/interaction/${id}`));
+  return getJson(c, sp(spaceId, `/interaction/${id}${opts.peek ? "?peek=1" : ""}`));
+}
+
+/** Stop following a thread, or follow it again: the person's own choice. */
+export function follow(
+  c: ApiClient,
+  spaceId: string,
+  id: string,
+  following: boolean,
+): Promise<Result<{ following: boolean }>> {
+  return send(c, sp(spaceId, `/interaction/${id}/follow`), "POST", { following });
 }
 
 /** Every interaction the person may see in one space — the search corpus. */

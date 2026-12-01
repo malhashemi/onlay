@@ -22,6 +22,13 @@ import {
 import { highlightRuns } from "@onlay/render/highlight";
 import { scanFlat } from "./overlay/capture/flat";
 import { createAccountApi, type Pin } from "./sw/account";
+import {
+  ANNOUNCED_KEY,
+  type Arrival,
+  createAccessRevs,
+  createAnnouncer,
+  dispatchNotification,
+} from "./sw/arrivals";
 import { attentionAnswer, INBOX_KEY, INBOX_OWNER_KEY, inboxOwner, keptLists } from "./sw/attention";
 import { createSignInFlow, type PendingSignIn } from "./sw/auth";
 import { createDraftStore, DRAFTS_KEY } from "./sw/drafts";
@@ -464,12 +471,13 @@ async function clearAccount(): Promise<void> {
   // Not when a sign-in has written its own token since.
   if (token === null) await chrome.storage.local.remove([...ACCOUNT_KEYS]).catch(() => {});
   await pruneSessions(localKv, new Set());
+  await clearNotifications();
   await chrome.storage.session.remove([
     "origins",
     "needs",
     INBOX_KEY,
     INBOX_OWNER_KEY,
-    "announcedNeeds",
+    ANNOUNCED_KEY,
     "inboxNeedsYou",
     DRAFTS_KEY,
   ]);
@@ -572,6 +580,8 @@ const signIn = createSignInFlow({
       },
       async () => {
         await signOutMarker.clear();
+        // Whoever was signed in before: their notifications come down.
+        await clearNotifications();
         await clearUpgradeRequired();
         // Drafts kept for whoever was signed in before go now.
         await drafts.check().catch(() => {});
@@ -648,6 +658,10 @@ const sockets = createSpaceSockets({
   upgradeRequired: () => void markUpgradeRequired(origin),
   accessRevoked: (spaceId) => {
     log(`space ${spaceId}: access revoked`);
+    // A revocation too: whatever was queued for this space no longer matches it,
+    // and what the tray still shows comes down (the Inbox keeps what is theirs).
+    void revisions.bump(spaceId);
+    void clearNotifications();
     spaces = spaces.filter((s) => s.id !== spaceId);
     void chrome.storage.local.set({ spaces }).then(() => pruneSpaceState());
     broadcastToTabs({ type: "space-dropped", spaceId });
@@ -698,16 +712,35 @@ async function handleFrame(
       // A push-driven "something changed" for surfaces showing off-page rows.
       broadcastToTabs({ type: "attention-tick", spaceId });
       return;
-    case "notify":
-      void summon(
-        spaceId,
-        msg.interactionId,
-        `onlay — ${msg.title}`,
-        msg.body,
-        msg.url,
-        msg.stakes,
+    case "notify": {
+      // Announced once: a card on the tab the person is looking at, else a
+      // system notification (sw/arrivals.ts), under the account it came for
+      // and the space's access as it was when it came.
+      // A frame still queued when the space's access was revoked says nothing.
+      if (!spaces.some((s) => s.id === spaceId)) return;
+      const rev = (await accessRevs())[spaceId] ?? 0;
+      if (!current() || !spaces.some((s) => s.id === spaceId)) return;
+      announcer.push(
+        {
+          spaceId,
+          interactionId: msg.interactionId,
+          kind: msg.kind,
+          title: msg.title,
+          body: msg.body,
+          ...(msg.url !== undefined ? { url: msg.url } : {}),
+          ...(msg.hostUrl !== undefined ? { hostUrl: msg.hostUrl } : {}),
+          ...(msg.stakes !== undefined ? { stakes: msg.stakes } : {}),
+          ...(msg.because !== undefined ? { because: msg.because } : {}),
+          ...(msg.msgId !== undefined ? { msgId: msg.msgId } : {}),
+          ...(msg.fromActorId !== undefined ? { fromActorId: msg.fromActorId } : {}),
+          ...(msg.agent === true ? { agent: true } : {}),
+          ...(msg.eventId !== undefined ? { eventId: msg.eventId } : {}),
+          rev,
+        },
+        accountGen.current(),
       );
       return;
+    }
     case "interactions-state":
     case "interaction-receipt":
     case "variant-state":
@@ -733,13 +766,9 @@ async function handleFrame(
       // and drops what the fresh snapshots no longer carry. Each change gets
       // the space's next access revision, which every frame learns at once,
       // so the top frame can tell a child's snapshot taken before it (3-F5).
-      const got = (await chrome.storage.session.get("accessRevs")) as {
-        accessRevs?: Record<string, number>;
-      };
-      const rev = (got.accessRevs?.[spaceId] ?? 0) + 1;
-      await chrome.storage.session.set({
-        accessRevs: { ...(got.accessRevs ?? {}), [spaceId]: rev },
-      });
+      const rev = await revisions.bump(spaceId);
+      // What the tray shows may be of a thread that just went: it comes down.
+      void clearNotifications();
       pictures.clear();
       broadcastToTabs({ type: "access-changed", spaceId, rev });
       scheduleInboxRefresh();
@@ -818,9 +847,16 @@ function scheduleInboxRefresh(): void {
   }, 300);
 }
 
-async function handleGetInbox(sendResponse: (r: unknown) => void): Promise<void> {
+/**
+ * The Inbox: read anew, or (`cached`, an open bar following an Inbox refresh)
+ * the copy the service worker kept, with no server call.
+ */
+async function handleGetInbox(
+  m: Record<string, unknown>,
+  sendResponse: (r: unknown) => void,
+): Promise<void> {
   await booted;
-  const fresh = await fetchInbox();
+  const fresh = m.cached === true ? null : await fetchInbox();
   // The kept copy only while it is this account's (sw/attention.ts).
   const cached = fresh
     ? null
@@ -834,60 +870,180 @@ async function handleGetInbox(sendResponse: (r: unknown) => void): Promise<void>
 /**
  * The last Inbox read, from the cache (no server call), as only which threads
  * need the person and which wait: what a thread's header and a pin show. Ids
- * alone, never the rows' text, since every frame of every tab may ask; the
- * answer names the person it was read for, from the one read of lists and
- * owner, and is empty when they are another account's.
+ * and the reason's tag alone, never the rows' text, since every frame of every
+ * tab may ask; the answer names the person it was read for, from the one read
+ * of lists, owner and count, and is empty when they are another account's.
  */
 async function handleGetAttention(sendResponse: (r: unknown) => void): Promise<void> {
   await booted;
   if (!token) return sendResponse({ ok: true, personId: null, attention: null });
-  const stored = await chrome.storage.session.get([INBOX_KEY, INBOX_OWNER_KEY]);
-  sendResponse({ ok: true, ...attentionAnswer(stored, accountGen.current()) });
+  const stored = await chrome.storage.session.get([INBOX_KEY, INBOX_OWNER_KEY, "inboxNeedsYou"]);
+  const answer = attentionAnswer(stored, accountGen.current());
+  // Everything that needs the person, every space (for the orb): the count
+  // written in the same write as those lists and their owner, so it is theirs.
+  const count = (stored as { inboxNeedsYou?: unknown }).inboxNeedsYou;
+  sendResponse({
+    ok: true,
+    ...answer,
+    ...(answer.attention && typeof count === "number" ? { needsYouCount: count } : {}),
+  });
 }
 
-// ---- notifications ----
+// ---- arrivals: announced once, on the looked-at tab or as a notification ----
 
-function notificationPriority(stakes?: "routine" | "careful" | "dangerous"): -1 | 1 | 2 {
+/** How long the looked-at tab has to show the card: it paints nothing after. */
+const ARRIVAL_ANSWER_MS = 1500;
+/** How much longer the worker waits for an answer the tab sent in time. */
+const ARRIVAL_GRACE_MS = 400;
+
+/**
+ * Each space's access revision, raised by either revocation signal (an
+ * `access-changed` frame, or the space's socket closed for revoked access).
+ */
+const revisions = createAccessRevs({
+  get: async () => {
+    const got = (await chrome.storage.session.get("accessRevs")) as {
+      accessRevs?: Record<string, number>;
+    };
+    return got.accessRevs ?? {};
+  },
+  set: (accessRevs) => chrome.storage.session.set({ accessRevs }),
+});
+const accessRevs = (): Promise<Record<string, number>> => revisions.all();
+
+const announcer = createAnnouncer({
+  // The announced keys are kept with the account generation they were written under.
+  announced: async (generation) => {
+    const got = (await chrome.storage.session.get(ANNOUNCED_KEY)) as Record<string, unknown>;
+    const v = got[ANNOUNCED_KEY] as { generation?: unknown; keys?: unknown } | undefined;
+    if (v?.generation !== generation || !Array.isArray(v.keys)) return [];
+    return v.keys.filter((k): k is string => typeof k === "string");
+  },
+  remember: async (keys, generation) => {
+    if (accountGen.current() !== generation) return;
+    await chrome.storage.session.set({ [ANNOUNCED_KEY]: { generation, keys } });
+  },
+  lookedAt: async () => {
+    // Only when a browser window has focus: its active tab, if it has finished loading.
+    const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+    if (!win?.focused || win.id === undefined) return null;
+    const [tab] = await chrome.tabs.query({ active: true, windowId: win.id }).catch(() => []);
+    if (tab?.id === undefined || tab.status !== "complete") return null;
+    if (tab.url !== undefined && !/^https?:/i.test(tab.url)) return null;
+    return { tabId: tab.id };
+  },
+  askTab: async (tabId, payload) => {
+    // Checked right before the message leaves: another account's, or a space's
+    // whose access changed since, never does.
+    const now = await accessRevs();
+    if (
+      accountGen.current() !== payload.generation ||
+      Object.entries(payload.revs).some(([spaceId, rev]) => (now[spaceId] ?? 0) !== rev)
+    )
+      return null;
+    return new Promise((resolve) => {
+      // The tab paints nothing after the deadline; the worker waits a little
+      // longer for an answer sent in time, so a card and the fallback never both show.
+      const deadline = Date.now() + ARRIVAL_ANSWER_MS;
+      const timer = setTimeout(() => resolve(null), ARRIVAL_ANSWER_MS + ARRIVAL_GRACE_MS);
+      chrome.tabs
+        .sendMessage(tabId, { type: "arrival", ...payload, deadline }, { frameId: 0 })
+        .then(
+          (answer: { handled?: unknown } | undefined) => {
+            clearTimeout(timer);
+            resolve({ handled: answer?.handled === true });
+          },
+          () => {
+            clearTimeout(timer);
+            resolve(null); // no content script there (a browser page, the store)
+          },
+        );
+    });
+  },
+  notify: (items, generation) => notifyArrivals(items, generation),
+  generation: () => accountGen.current(),
+  revs: accessRevs,
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+});
+
+function notificationPriority(stakes?: "routine" | "careful" | "dangerous"): 0 | 1 | 2 {
   if (stakes === "dangerous") return 2;
   if (stakes === "careful") return 1;
-  return -1;
+  return 0;
 }
 
-async function summon(
-  spaceId: string,
-  id: string,
-  title: string,
-  message: string,
-  url: string | undefined,
-  stakes?: "routine" | "careful" | "dangerous",
-): Promise<void> {
-  await chrome.storage.session.set({
-    [`notif:${id}`]: { spaceId, interactionId: id, ...(url !== undefined ? { url } : {}) },
-  });
-  try {
-    await chrome.notifications.create(id, {
-      type: "basic",
-      iconUrl: chrome.runtime.getURL("icon128.png"),
-      title,
-      message,
-      priority: notificationPriority(stakes),
-    });
-  } catch (err) {
-    log("notification failed:", err instanceof Error ? err.message : err);
-  }
+/** Where a notification's click goes, kept with the account it was shown for. */
+const NOTIF_PREFIX = "notif:";
+
+/**
+ * One system notification for arrivals that came together; true once shown.
+ * Its click target is kept with the account generation, and the account is
+ * checked again right before it is shown.
+ */
+async function notifyArrivals(items: Arrival[], generation: number): Promise<boolean> {
+  return dispatchNotification(
+    items,
+    generation,
+    {
+      multiSpace: spaces.length > 1,
+      spaceName: (id) => spaces.find((s) => s.id === id)?.name ?? "",
+    },
+    {
+      generation: () => accountGen.current(),
+      revs: accessRevs,
+      storeTarget: (key, value) => chrome.storage.session.set({ [`${NOTIF_PREFIX}${key}`]: value }),
+      dropTarget: (key) => chrome.storage.session.remove(`${NOTIF_PREFIX}${key}`),
+      create: async (id, n) => {
+        try {
+          await chrome.notifications.create(id, {
+            type: "basic",
+            iconUrl: chrome.runtime.getURL("icon128.png"),
+            title: n.title,
+            message: n.message,
+            ...(n.contextMessage ? { contextMessage: n.contextMessage } : {}),
+            priority: notificationPriority(n.stakes),
+          });
+        } catch (err) {
+          log("notification failed:", err instanceof Error ? err.message : err);
+          throw err;
+        }
+      },
+    },
+  );
+}
+
+/** Another account's notifications come down with it, and their click targets go. */
+async function clearNotifications(): Promise<void> {
+  const shown = await chrome.notifications.getAll().catch(() => ({}));
+  for (const id of Object.keys(shown)) await chrome.notifications.clear(id).catch(() => {});
+  const all = await chrome.storage.session.get(null).catch(() => ({}));
+  const keys = Object.keys(all).filter((k) => k.startsWith(NOTIF_PREFIX));
+  if (keys.length > 0) await chrome.storage.session.remove(keys).catch(() => {});
 }
 
 chrome.notifications.onClicked.addListener((id) => {
   void (async () => {
-    const key = `notif:${id}`;
+    const key = `${NOTIF_PREFIX}${id}`;
     const stored = (await chrome.storage.session.get(key)) as Record<
       string,
-      { spaceId: string; interactionId: string; url?: string } | undefined
+      | {
+          generation?: number;
+          inbox?: boolean;
+          spaceId?: string;
+          interactionId?: string;
+          url?: string;
+        }
+      | undefined
     >;
     const n = stored[key];
-    if (n?.url) await focusOrOpen(n.url, n.interactionId);
-    else if (n) await openFullView(n.spaceId, n.interactionId);
     chrome.notifications.clear(id).catch(() => {});
+    // A click may have woken the worker: the account it restores comes first.
+    await booted;
+    // Shown for another account: it opens nothing of theirs now.
+    if (!n || n.generation !== accountGen.current()) return;
+    if (n.inbox) await chrome.tabs.create({ url: `${origin}/app/` });
+    else if (n.url) await focusOrOpen(n.url, n.interactionId);
+    else if (n.spaceId && n.interactionId) await openFullView(n.spaceId, n.interactionId);
   })();
 });
 
@@ -1235,7 +1391,7 @@ const HANDLERS: Record<string, Handler> = {
     send({ ok: true });
   },
   signOut: (_m, _s, send) => handleSignOut(send),
-  getInbox: (_m, _s, send) => handleGetInbox(send),
+  getInbox: (m, _s, send) => handleGetInbox(m, send),
   getAttention: (_m, _s, send) => handleGetAttention(send),
   getDirectory: (m, _s, send) => handleGetDirectory(m, send),
   getInteraction: (m, _s, send) => handleGetInteraction(m, send),
@@ -1362,19 +1518,25 @@ async function handleGetInteraction(
   if (!t) return send({ ok: false, ...(token && str(m.id) ? { notFound: true } : {}) });
   // `peek`: a read that never pays the "shared with you" debt (automatic recovery).
   const peek = m.peek === true ? "?peek=1" : "";
-  const { res, data } = await apiJson<{ interaction?: unknown; kept?: unknown }>(
-    spacePath(t.spaceId, `/interaction/${encodeURIComponent(t.id)}${peek}`),
-  );
+  const { res, data } = await apiJson<{
+    interaction?: unknown;
+    kept?: unknown;
+    following?: unknown;
+  }>(spacePath(t.spaceId, `/interaction/${encodeURIComponent(t.id)}${peek}`));
   if (!data) return send({ ok: false, status: res?.status, notFound: res?.status === 404 });
   send({
     ok: true,
     interaction: data.interaction ?? data,
     ...(data.kept !== undefined ? { kept: data.kept } : {}),
+    // Whether this person follows it: theirs alone, for their own document.
+    ...(typeof data.following === "boolean" ? { following: data.following } : {}),
   });
 }
 
 /** Off-page mutations ride HTTP: rows bound to other pages can't pass the WS URL gate. */
 const INTERACTION_CALL_OPS = new Set([
+  "follow",
+  "seen",
   "reply",
   "edit",
   "delete",

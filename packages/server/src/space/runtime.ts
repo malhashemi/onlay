@@ -3,9 +3,11 @@ import {
   canSeeInteraction,
   computeAttention,
   effectiveAgentWork,
+  follows,
   type InteractionState,
   isLive,
   keptProgramOf,
+  type needsActor,
   type VariantSetState,
 } from "@onlay/kernel";
 import {
@@ -13,6 +15,7 @@ import {
   type Anchor,
   type AttentionFrame,
   type AttentionRow,
+  arrivalHeadline,
   type Caller,
   type CallerAccess,
   type CaptureManifest,
@@ -922,7 +925,7 @@ export function fanOut(rt: Runtime, prev: InteractionState | undefined, next: In
           frame = buildInteractionsState(rt, u, access);
           states.set(k, frame);
         }
-        sendFrame(socket, frame);
+        sendFrame(socket, personalState(rt, frame, a.caller.personId));
       }
       if (!originsChanged.has(key)) {
         const before = originsFor(rt, access, { id: next.id, state: prev });
@@ -957,11 +960,164 @@ export function directoryChanged(rt: Runtime): void {
   }
 }
 
+/**
+ * A page's state frame for one reader: the frame shared by everyone with the
+ * same access, plus which of its threads this reader stopped following (only
+ * theirs, never anyone else's), or that it could not be said.
+ */
+export function personalState(
+  rt: Runtime,
+  frame: InteractionsStateFrame,
+  personId: string,
+): InteractionsStateFrame {
+  const notFollowing: string[] = [];
+  for (const snap of frame.interactions) {
+    const s = rt.interactions.get(snap.id);
+    if (s && s.kind !== "ask" && s.participants.includes(personId) && !follows(s, personId))
+      notFollowing.push(s.id);
+  }
+  // Said every time (an empty list too), so a reader knows this server says it.
+  const out = { ...frame, notFollowing };
+  if (JSON.stringify(out).length <= LIMITS.MAX_OUTBOUND_FRAME_CHARS) return out;
+  // Too large to say: not known, which the reader never takes for "followed".
+  return { ...frame, followUnknown: true };
+}
+
+/**
+ * Something changed for one person alone (what they have seen, whether they
+ * follow): their own sockets hear it (the page's frame and their attention,
+ * or a tick for the web app), and nobody else's. No push, no waits woken.
+ */
+export function fanOutPersonal(rt: Runtime, personId: string, s: InteractionState): void {
+  for (const { socket, a } of liveSockets(rt)) {
+    if (a.caller.personId !== personId || !canSee(a.caller.access, s.id)) continue;
+    if (a.caller.class === "full") {
+      if (s.anchor.level !== "unanchored")
+        sendFrame(
+          socket,
+          personalState(rt, buildInteractionsState(rt, s.url, a.caller.access), personId),
+        );
+    } else {
+      sendFrame(socket, { v: 1, type: "tick" });
+    }
+    sendFrame(socket, buildAttentionFrame(rt, a.caller));
+  }
+}
+
+type Because = NonNullable<ReturnType<typeof needsActor>>;
+
+/** The message this mutation added (not a system note, not deleted), if any. */
+export function newVoicedMessage(
+  prev: InteractionState | undefined,
+  next: InteractionState,
+): InteractionState["thread"][number] | undefined {
+  if (next.thread.length <= (prev?.thread.length ?? 0)) return undefined;
+  const msg = next.thread.at(-1);
+  return msg && !msg.system && !msg.deleted ? msg : undefined;
+}
+
+/** The newest message by someone else that mentions this person, if any. */
+function mentioningMessage(
+  s: InteractionState,
+  personId: string,
+): InteractionState["thread"][number] | undefined {
+  return s.thread.findLast(
+    (m) =>
+      !m.system &&
+      !m.deleted &&
+      m.authorId !== personId &&
+      (m.body.tokens ?? []).some((t) => t.t === "actor" && t.actorId === personId),
+  );
+}
+
+/** How one notice says itself: the same words for the `notify` frame and web push. */
+export interface NoticeWords {
+  title: string;
+  body: string;
+  because: Because;
+  fromActorId: string;
+  msgId?: string;
+  agent?: true;
+  /** What caused it (its journal event), stable across repeats: the extension announces each once. */
+  eventId: string;
+}
+
+/**
+ * A notice's words: a new message speaks as its writer; anything else (an
+ * Edit to verify, an Ask waiting or answered) as the person whose act it was.
+ */
+export function noticeWords(
+  rt: Runtime,
+  prev: InteractionState | undefined,
+  s: InteractionState,
+  personId: string,
+  because: Because,
+): NoticeWords {
+  // A mention without a new message (an edit added it, or a reaction to it
+  // was undone) speaks as the message that mentions.
+  const msg =
+    newVoicedMessage(prev, s) ??
+    (because === "mentioned" ? mentioningMessage(s, personId) : undefined);
+  const answered = s.kind === "ask" && s.state === "answered";
+  const fromActorId = msg
+    ? msg.authorId
+    : answered
+      ? (s.ask?.answers.at(-1)?.actorId ?? s.authorId)
+      : s.authorId;
+  const own = msg
+    ? msg.agent === true && msg.authorId === personId
+    : because === "verify" || (because === "waiting-on" && !answered)
+      ? s.authorId === personId
+      : fromActorId === personId;
+  return {
+    title: arrivalHeadline({
+      because,
+      name: personSummary(rt, fromActorId).name,
+      kind: s.kind,
+      own,
+    }),
+    body: msg ? msg.body.text : rowText(s, false),
+    because,
+    fromActorId,
+    ...(msg ? { msgId: msg.msgId } : {}),
+    ...(msg?.agent ? { agent: true as const } : {}),
+    // The journal event that caused it (the thread's newest when the notice is
+    // made): the same notice delivered again keeps it, a new one never shares it.
+    eventId: `${because}#${rt.journal.lastSeq("interaction", s.id)}`,
+  };
+}
+
+/**
+ * Each notice (a person whose needs-you entry for this thread just appeared or
+ * changed reason) as a `notify` frame on that person's extension sockets that
+ * may see the thread.
+ */
+export function sendNotices(
+  rt: Runtime,
+  prev: InteractionState | undefined,
+  s: InteractionState,
+  notices: ReadonlyMap<string, Because>,
+): void {
+  for (const [personId, because] of notices) {
+    const w = noticeWords(rt, prev, s, personId, because);
+    sendNotify(rt, s, { ...w, personIds: [personId] });
+  }
+}
+
 /** A notify frame to the named people's Full sockets that may see the interaction. */
 export function sendNotify(
   rt: Runtime,
   s: InteractionState,
-  input: { title: string; body: string; personIds: Iterable<string> },
+  input: {
+    title: string;
+    body: string;
+    personIds: Iterable<string>;
+    because?: string;
+    msgId?: string;
+    fromActorId?: string;
+    agent?: true;
+    eventId?: string;
+  },
 ): void {
   const targets = new Set(input.personIds);
   if (targets.size === 0) return;
@@ -974,7 +1130,13 @@ export function sendNotify(
     title: flattenFences(input.title).slice(0, LIMITS.MAX_TITLE),
     body: flattenFences(input.body).slice(0, LIMITS.MAX_ANCHOR_LABEL),
     ...(s.anchor.level !== "unanchored" ? { url: s.url } : {}),
+    ...(s.anchor.level !== "unanchored" && s.hostUrl !== undefined ? { hostUrl: s.hostUrl } : {}),
     ...(s.ask?.stakes !== undefined ? { stakes: s.ask.stakes } : {}),
+    ...(input.because !== undefined ? { because: input.because } : {}),
+    ...(input.msgId !== undefined ? { msgId: input.msgId } : {}),
+    ...(input.fromActorId !== undefined ? { fromActorId: input.fromActorId } : {}),
+    ...(input.agent ? { agent: true } : {}),
+    ...(input.eventId !== undefined ? { eventId: input.eventId.slice(0, LIMITS.MAX_TAG) } : {}),
   };
   for (const { socket, a } of liveSockets(rt)) {
     if (a.caller.class !== "full") continue;

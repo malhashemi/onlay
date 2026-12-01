@@ -8,14 +8,14 @@
 // person · anchor · state · page), needs-you first, then newest. `/` focuses
 // the bar; Esc clears, then blurs; arrows walk the rows.
 
-import type { InboxResponse, InboxRow } from "@onlay/protocol";
-import { becauseLabel, chipState, hostOf, shownUrl } from "@onlay/render/interaction-view";
+import { CHROME_WEB_STORE_URL, type InboxResponse, type InboxRow } from "@onlay/protocol";
+import { chipState, hostOf, shownUrl } from "@onlay/render/interaction-view";
 import * as api from "../api";
 import { emptyState, errorState, header, screenBody } from "../chrome";
 import { avatar } from "../components/avatar";
 import { extensionHintBanner, insecureBanner, offlineBanner } from "../components/banner";
 import { kindChip, stateChip } from "../components/chip";
-import { gearGlyph, searchGlyph } from "../components/glyphs";
+import { gearGlyph, reasonGlyph, searchGlyph } from "../components/glyphs";
 import { type AppCtx, personFor, type Screen, siteOrigin } from "../context";
 import { add, button, clear, el } from "../dom";
 import { dismissHint, shouldShowExtensionHint } from "../extension-hint";
@@ -86,8 +86,7 @@ export function inboxScreen(ctx: AppCtx): Screen {
   // No extension answered on this desktop Chromium browser: one quiet line
   // above the Inbox, until dismissed here (S-3).
   void shouldShowExtensionHint(ctx.me.extensionIds).then((show) => {
-    if (show)
-      body.insertBefore(extensionHintBanner(`${siteOrigin(ctx)}/install`, dismissHint), searchWrap);
+    if (show) body.insertBefore(extensionHintBanner(CHROME_WEB_STORE_URL, dismissHint), searchWrap);
   });
 
   let query = "";
@@ -370,8 +369,8 @@ function inboxRow(
   main.append(el("p", "row-meta", meta.join(" · ")));
 
   const right = el("div", "row-right");
-  const reason = becauseLabel(row.because);
-  if (reason) right.append(el("span", "state-chip because", reason));
+  const reason = reasonGlyph(row.because);
+  if (reason) right.append(reason);
   if (row.agentWork) {
     const work = el("span", "state-chip agent-work", AGENT_WORK_LABEL[row.agentWork]);
     work.setAttribute("data-state", "waiting");

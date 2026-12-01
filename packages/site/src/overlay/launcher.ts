@@ -165,6 +165,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       badge.textContent = count > 99 ? "99+" : String(count);
       badge.hidden = count <= 0;
       btn.classList.toggle("has-needs", count > 0);
+      btn.setAttribute("aria-label", LAUNCHER.labelWith(count));
     },
     setKeptShown: (n) => setNote(keptNote, LAUNCHER.editsShown(n), n),
     setAgentPending: (n) => setNote(agentNote, LAUNCHER.forAgent(n), n),

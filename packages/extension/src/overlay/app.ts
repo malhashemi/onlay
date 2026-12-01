@@ -76,6 +76,8 @@ export interface App {
    * its waitingOn is the fallback until they do.
    */
   needsYou(s: { id: string; waitingOn: readonly string[] }): boolean;
+  /** Why the reader's Inbox says the thread needs them (`because`), when it lists it so. */
+  because(id: string): string | undefined;
   /** The spaces the person can see, in `/api/me` order. */
   spaces(): SpaceSummary[];
   space(id: string): SpaceSummary | undefined;
@@ -330,6 +332,7 @@ export function createApp(opts: AppOptions): App {
     self: () => selfPerson,
     selfId: () => selfPerson?.id ?? null,
     needsYou: (s) => needsReader(s, selfPerson?.id ?? null, attention),
+    because: (id) => attention?.get(id)?.because ?? undefined,
     spaces: () => spaceList,
     space: (id) => spaceList.find((s) => s.id === id),
     multiSpace: () => spaceList.length > 1,
