@@ -79,22 +79,37 @@ waiting / recent. **Following**: everyone who took part in a Comment or Edit
 participant) follows it, and every new message by someone else (their own
 agent's counts) puts it in their needs-you as `thread-reply` ("new reply"),
 after shared, agent answered and the kind's own reasons (waiting on you, verify,
-mentioned). Their own later message or reaction clears it, and so does seeing
+mentioned). Only messages since following began in that thread count
+(`followFrom`: 0 for a thread made since; for one made before, a one-time
+journaled `int-follow-start` a space writes at wake), except a Comment's
+starter, who heard every reply before too; an Edit's mentions likewise count
+only since then. Their own later message or reaction clears it, and so does seeing
 it: the space keeps a per-person seen mark (`seenUpTo`, a message number) set
 only by that person's by-id read without `?peek=1` from the extension or web
-app, or `POST /interaction/:id/seen {upTo}` while the thread is open on a
-visible tab (never an `agent`-class caller, never broadcast; the clients read
-again with `peek` while hidden). A mention, verify, waiting-on and an agent's
+app, or `POST /interaction/:id/seen {upTo}` (a message of that thread, not
+deleted) while the thread is open on a visible tab (never an `agent`-class
+caller, never broadcast; every read made while a tab is hidden, and every
+automatic one, peeks). A mention, verify, waiting-on and an agent's
 answer are not cleared by seeing. A thread a person follows stays in their
-waiting list once nobody is needed (as its starter's always did). `POST /interaction/:id/follow {following}`
+waiting list once nobody is needed, once it has spoken since following began
+(as its starter's always did). `POST /interaction/:id/follow {following}`
 (the thread headers' Unfollow / Follow, a participant's own act, never an
-agent's) keeps `unfollowed` on the interaction; writing in it or being
+agent's, never on an Ask) keeps `unfollowed` on the interaction; writing in it or being
 mentioned there follows again, and a mention reaches them whatever the state.
-Both are journaled (`int-seen`, `int-follow`), told only to their person (the
-by-id read's `following`, their page frames' `notFollowing`, their attention)
-and never wake a `wait`. A new message sends a `notify` frame and web push to
-everyone it reaches (followers, the people it mentions, anyone it newly needs;
-never its writer), worded by `arrivalHeadline` (`@onlay/protocol` `arrival.ts`).
+Both writes are checked again once their body is read (a credential signed
+out meanwhile is refused). Both are journaled (`int-seen`, `int-follow`), told only to their person (the
+by-id read's `following`, their page frames' `notFollowing`, or
+`followUnknown` when that does not fit, their attention) and are theirs
+alone: they never wake a `wait`, never move the by-id read's `seq`, and never
+place a row in anyone else's lists (the waiting list counts only reasons
+others may know of: waiting on, verify, an unanswered mention, an agent's
+answer). A deleted person's seen marks and follow choices are removed from
+every space (the `person` control's `deleted`, `int-forget-person`). A
+**notice** (a `notify` frame and web push, worded by `noticeWords` and
+`arrivalHeadline`, `@onlay/protocol` `arrival.ts`, with an `eventId` naming
+what caused it) goes out exactly when a person's needs-you entry for the
+thread appears or changes reason (`needsYouReason`, the Inbox's own rule),
+carrying that reason; never to the writer of a new message.
 Both clients show each reason as an icon named by its words
 (`reasonMark`, `@onlay/render` `interaction-view.ts`: `@` mentioned you, an
 envelope new reply, a robot head agent answered, share shared with you, a
@@ -790,13 +805,22 @@ every later request, upgrade and control except a repeated purge is
   host, and Send makes one Edit per document, each sent by its own document.
   A frame's report also carries its kept edits, which the launcher's marker
   and the Kept edits list count and switch.
-- **Arrivals are announced once, by the service worker** (`sw/arrivals.ts`):
-  a space's `notify` frame is shown as the arrival card only on the active tab
-  of the focused window, top frame only, and only when that content script
-  answers that it showed it; otherwise (no focused window, a tab that can't
-  show it, no answer in 1.5 s) one system notification at normal priority,
-  never both. Arrivals within 300 ms are one card ("and N more"). A thread open
-  and showing in that tab is marked seen instead. The card
+- **Arrivals are announced once, by the service worker** (`sw/arrivals.ts`),
+  each under the account generation and the space's access revision it came
+  with, both checked again right before every hand-off (the card message,
+  `chrome.notifications.create`) and by the tab before it paints: nothing of
+  one account, or of access since changed, reaches a page or the tray. The
+  card is shown only on the active tab of the focused window, top frame only;
+  its message carries a deadline (1.5 s) after which the tab paints nothing,
+  and the worker falls back to one system notification at normal priority
+  only after it, so never both. The tab says handled only when a card is up
+  on a mounted, visible overlay, or every arrival was seen: one whose open,
+  visible thread already shows that message is marked seen through it, and
+  announced after all if the mark fails. Arrivals within 300 ms are one card
+  (the newest of each thread, at most 50, and how many). An arrival's key is
+  its thread and `eventId`, and is recorded as announced only once a card or
+  a notification was; a notification for several threads opens the Inbox.
+  Sign-out and a new sign-in clear outstanding notifications. The card
   (`overlay/arrival-card.ts`) rises from the launcher in the closed root, never
   takes focus, speaks once through a polite live region, stays 8 s (paused
   while pointed at or focused), Escape inside dismisses, trusted events only,
@@ -1064,7 +1088,8 @@ The Inbox and MCP `inbox` fan out to 6 spaces at a time, 5 seconds each.
   ≤ 1 MiB per row), push subscriptions, the people cache, per-person access,
   control epochs, revoked credentials and generations, the purge tombstone.
   Each interaction also keeps, per person, what they last saw (`seenUpTo`) and
-  whether they stopped following it (`unfollowed`), never on the wire.
+  whether they stopped following it (`unfollowed`), never on the wire, and
+  where following began in it (`followFrom`).
   Retention runs from a daily alarm: open interactions never expire; resolved
   interactions and variant sets go 30 days after resolution (their D1 shares
   with them), idle durable sessions after 14 days, revocation records after 31.
@@ -1190,4 +1215,8 @@ Deliberate, or accepted risks:
   member who never wrote, was mentioned or started it. An agent never marks a
   thread seen, so an item it read through MCP still needs its person until they
   open it. The arrival card shows only in a tab's top frame, and a system
-  notification depends on the OS letting Chrome show one.
+  notification depends on the OS letting Chrome show one. Left for
+  later: what a reaction to an older message after a newer reply should clear,
+  an edit that adds a mention after the person's later reply, replies on a
+  resolved thread, a card of its own for a share, and one notice (not one per
+  channel) for a person with both web push and the extension on.

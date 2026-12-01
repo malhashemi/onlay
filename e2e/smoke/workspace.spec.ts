@@ -12,6 +12,7 @@ import {
   commentOnBlock,
   expectConnected,
   orb,
+  overlay,
   pins,
   threadMessages,
   threadView,
@@ -116,10 +117,18 @@ test("a mention travels between people in a workspace, the reply comes back live
   await carlPage.keyboard.press("Escape");
   await expect(threadView(carlPage)).toHaveCount(0);
 
-  // Bea reads on the page, thread closed; each person looks at their page.
+  // Carl's reply is new for Bea; she reads it, closes the thread, and each
+  // person looks at their page.
   await beaPage.keyboard.press("Escape");
   await expect(threadView(beaPage)).toHaveCount(0);
   await beaPage.bringToFront();
+  await expect(orb(beaPage)).toHaveClass(/has-needs/);
+  await pins(beaPage).click();
+  await expect(threadMessages(beaPage).last()).toContainText("Twelve works for me too.");
+  await beaPage.keyboard.press("Escape");
+  await expect(threadView(beaPage)).toHaveCount(0);
+  if (await arrivalCard(beaPage).isVisible())
+    await arrivalCard(beaPage).getByRole("button", { name: "Dismiss" }).click();
   await carlPage.bringToFront();
   await expect(orb(beaPage)).not.toHaveClass(/has-needs/);
 
@@ -151,13 +160,58 @@ test("a mention travels between people in a workspace, the reply comes back live
   await expect(threadView(carlPage).getByRole("button", { name: "Follow" })).toBeVisible();
   await carlPage.keyboard.press("Escape");
 
+  // From here Carl's page counts every card it puts up.
+  await carlPage.evaluate(() => {
+    const root = document.querySelector("[data-onlay-root]")?.shadowRoot;
+    const card = root?.querySelector(".arrival-card") as HTMLElement | null;
+    const w = window as unknown as { __cards: number };
+    w.__cards = 0;
+    if (!card) return;
+    new MutationObserver(() => {
+      if (card.style.display === "flex") w.__cards += 1;
+    }).observe(card, { attributes: true, attributeFilter: ["style"] });
+  });
+
+  // Bea has her Inbox open: the thread arrives in it in place, with its reason.
+  await orb(beaPage).click();
+  const bar = overlay(beaPage).locator(".command-bar");
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("img", { name: "new reply" })).toHaveCount(0);
+
   // Ada's next message reaches Bea, and not Carl.
   await replyInOverlay(adaPage, "Shipping it now.");
   await expect(arrivalCard(beaPage)).toBeVisible();
   await expect(arrivalCard(beaPage).locator(".arrival-line")).toHaveText("Shipping it now.");
   await expect(orb(beaPage)).toHaveClass(/has-needs/);
-  // Given the time Bea's took, and more: nothing for Carl.
-  await carlPage.waitForTimeout(2_000);
+  await expect(bar.getByRole("img", { name: "new reply" })).toBeVisible();
+
+  // Carl: the space told him nothing (his Inbox has no entry for it, and a
+  // notice goes out only when one appears), his page put up no card, and his
+  // browser shows no notification; yet the message reached his page.
+  const carlWeb = await carl.newPage();
+  await carlWeb.goto(`${origin}/app/`);
+  const carlNeeds = await carlWeb.evaluate(async () => {
+    const res = await fetch("/api/inbox");
+    const body = (await res.json()) as { needsYou: Array<{ text: string }> };
+    return body.needsYou.map((r) => r.text);
+  });
+  expect(carlNeeds.join("\n")).not.toContain("is this the right yearly price?");
+  await carlWeb.close();
+  const worker = await carl.serviceWorker();
+  expect(
+    await worker.evaluate(async () =>
+      Object.keys(
+        await (
+          globalThis as unknown as {
+            chrome: { notifications: { getAll(): Promise<Record<string, boolean>> } };
+          }
+        ).chrome.notifications.getAll(),
+      ),
+    ),
+  ).toEqual([]);
+  expect(await carlPage.evaluate(() => (window as unknown as { __cards: number }).__cards)).toBe(0);
   await expect(arrivalCard(carlPage)).toBeHidden();
   await expect(orb(carlPage)).not.toHaveClass(/has-needs/);
+  await pins(carlPage).click();
+  await expect(threadMessages(carlPage).last()).toContainText("Shipping it now.");
 });
