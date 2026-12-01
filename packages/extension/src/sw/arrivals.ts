@@ -317,7 +317,9 @@ export function createAccessRevs(store: {
 }): { all(): Promise<Record<string, number>>; bump(spaceId: string): Promise<number> } {
   let chain: Promise<unknown> = Promise.resolve();
   return {
-    all: () => store.get(),
+    // After any raise already on its way: a check never reads the revision a
+    // revocation is about to replace.
+    all: () => chain.then(() => store.get()),
     bump(spaceId) {
       const next = chain.then(async () => {
         const revs = await store.get();

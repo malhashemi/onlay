@@ -1016,6 +1016,20 @@ export function newVoicedMessage(
   return msg && !msg.system && !msg.deleted ? msg : undefined;
 }
 
+/** The newest message by someone else that mentions this person, if any. */
+function mentioningMessage(
+  s: InteractionState,
+  personId: string,
+): InteractionState["thread"][number] | undefined {
+  return s.thread.findLast(
+    (m) =>
+      !m.system &&
+      !m.deleted &&
+      m.authorId !== personId &&
+      (m.body.tokens ?? []).some((t) => t.t === "actor" && t.actorId === personId),
+  );
+}
+
 /** How one notice says itself: the same words for the `notify` frame and web push. */
 export interface NoticeWords {
   title: string;
@@ -1039,7 +1053,11 @@ export function noticeWords(
   personId: string,
   because: Because,
 ): NoticeWords {
-  const msg = newVoicedMessage(prev, s);
+  // A mention without a new message (an edit added it, or a reaction to it
+  // was undone) speaks as the message that mentions.
+  const msg =
+    newVoicedMessage(prev, s) ??
+    (because === "mentioned" ? mentioningMessage(s, personId) : undefined);
   const answered = s.kind === "ask" && s.state === "answered";
   const fromActorId = msg
     ? msg.authorId

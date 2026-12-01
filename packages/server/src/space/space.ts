@@ -281,9 +281,10 @@ function forgetWhereUnseen(rt: Runtime, personId: string, access: CallerAccess |
   for (const s of [...rt.interactions.values()]) {
     if (access !== null && canSee(access, s.id)) continue;
     const next = forgetPerson(s, personId);
-    if (next === s) continue;
+    // The journal rows go even when the state holds no trace of them (a
+    // follow choice later undone).
     rt.interactionStore.forgetPerson(next, personId);
-    rt.interactions.set(next.id, next);
+    if (next !== s) rt.interactions.set(next.id, next);
   }
 }
 

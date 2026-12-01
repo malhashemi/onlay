@@ -586,6 +586,37 @@ describe("last round: each notice names what caused it", () => {
   });
 });
 
+describe("last round: a mention's notice speaks as the message that mentions", () => {
+  test("an edit that adds a mention is told as its writer's edited message, not the thread's opening", async () => {
+    const { h, id } = await seed();
+    const bea = h.connect(member(BEA));
+    const msgId = await say(h, GUS, id, "one more thing");
+    const edited = await h.request(member(GUS), "POST", `/interaction/${id}/edit`, {
+      msgId,
+      body: { text: "@Bea one more thing", tokens: [mention(BEA)] },
+    });
+    expect(edited.status).toBe(200);
+    expect(framesOf(bea, "notify").at(-1)).toMatchObject({
+      because: "mentioned",
+      body: "@Bea one more thing",
+      msgId,
+    });
+  });
+
+  test("a mention that comes back after an undone reaction is told as the message that mentions", async () => {
+    const { h, id } = await seed();
+    const bea = h.connect(member(BEA));
+    const msgId = await say(h, GUS, id, "@Bea again", { tokens: [mention(BEA)] });
+    for (const on of [true, false])
+      await h.request(member(BEA), "POST", `/interaction/${id}/react`, { msgId, emoji: "👀", on });
+    expect(framesOf(bea, "notify").at(-1)).toMatchObject({
+      because: "mentioned",
+      body: "@Bea again",
+      msgId,
+    });
+  });
+});
+
 describe("last round: a person who leaves a space takes their seen marks and follow choices with them", () => {
   /** That person's own rows in the journal (what they saw, whether they followed). */
   const personalRows = (h: ReturnType<typeof makeHarness>, personId: string): number =>
@@ -626,6 +657,16 @@ describe("last round: a person who leaves a space takes their seen marks and fol
     const woke = h.space.runtime.interactions.get(id);
     expect(woke?.seenUpTo?.[GUS]).toBeUndefined();
     expect(woke?.unfollowed ?? []).not.toContain(GUS);
+  });
+
+  test("rows that left no trace in the state go too (stopped following, then followed again)", async () => {
+    const { h, id } = await seed();
+    for (const following of [false, true])
+      await h.request(member(BEA), "POST", `/interaction/${id}/follow`, { following });
+    expect(h.space.runtime.interactions.get(id)?.unfollowed ?? []).not.toContain(BEA);
+    expect(personalRows(h, BEA)).toBeGreaterThan(0);
+    await h.internal("POST", "/internal/access-changed", { personId: BEA, access: null }, 1);
+    expect(personalRows(h, BEA)).toBe(0);
   });
 
   test("a guest whose scope shrinks is forgotten only where they no longer see", async () => {

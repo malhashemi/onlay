@@ -327,4 +327,24 @@ describe("a space's access revision", () => {
     await Promise.all([revs.bump("b"), revs.bump("b")]);
     expect((await revs.all()).b).toBe(2);
   });
+
+  test("a read waits for a raise already on its way", async () => {
+    let saved: Record<string, number> = {};
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const revs = createAccessRevs({
+      get: async () => saved,
+      set: async (r) => {
+        await held;
+        saved = r;
+      },
+    });
+    const raised = revs.bump("a");
+    const read = revs.all();
+    release();
+    await raised;
+    expect(await read).toEqual({ a: 1 });
+  });
 });
