@@ -474,7 +474,8 @@ declare global {
       return [...ids].map(shownThread).filter((s): s is Snapshot => s !== null);
     }
     function markOpenSeen(): void {
-      if (!isTopFrame || document.visibilityState !== "visible") return;
+      // A render can run after the page (or a test harness) took `document` away.
+      if (!isTopFrame || globalThis.document?.visibilityState !== "visible") return;
       for (const s of openShownThreads())
         seen.showing({ id: s.id, spaceId: s.spaceId, shown: newestShown(s.thread) });
     }
