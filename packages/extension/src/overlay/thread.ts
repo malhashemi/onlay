@@ -128,6 +128,8 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
   follow.addEventListener("click", (e) => {
     if (!e.isTrusted || currentId === null || !deps.follow || follow.disabled) return;
     const s = app.byId(currentId);
+    // The completion repaints from the store for whatever thread shows then
+    // (a render that skips the rebuild still paints the control).
     if (s) toggleFollow(deps.follow, follow, s.id, s.spaceId, () => render());
   });
   copyAgent.addEventListener("click", (e) => {
@@ -606,7 +608,10 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
       // The Inbox moved and nothing else did: only the chip changes, in place,
       // so what the reader is doing in the thread (a Copy's "Copied.") stays.
       if (s && stateChipEl) paintStateChip(stateChipEl, s);
-      if (s) paintReason(s);
+      if (s) {
+        paintReason(s);
+        paintFollow(follow, deps.follow?.state(s.id));
+      }
       return;
     }
     lastPaintKey = paintKey;

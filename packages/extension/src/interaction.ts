@@ -2045,9 +2045,11 @@ async function revealAnchorLook(refId: string): Promise<void> {
   panel.style.display = "flex";
   revokeRevealUrls();
   body.replaceChildren(el("div", "reveal-loading", "Loading captured look…"));
+  // A look at a referenced thread, not the person opening it: a peek.
   const res = await send<{ ok: boolean; interaction?: Snapshot }>({
     type: "getInteraction",
     id: refId,
+    peek: true,
   });
   if (!res?.ok || !res.interaction) {
     body.replaceChildren(
@@ -2477,7 +2479,12 @@ async function load(opts: { quiet?: boolean } = {}): Promise<void> {
     return;
   }
   const [res, changed, att] = await Promise.all([
-    send<{ ok: boolean; interaction?: Snapshot }>({ type: "getInteraction", id }),
+    // Read while the tab is hidden, it is not the person seeing it.
+    send<{ ok: boolean; interaction?: Snapshot }>({
+      type: "getInteraction",
+      id,
+      ...(document.visibilityState !== "visible" ? { peek: true } : {}),
+    }),
     loadDirectory(),
     send<{ personId?: string | null; attention?: Parameters<typeof indexAttention>[0] }>({
       type: "getAttention",

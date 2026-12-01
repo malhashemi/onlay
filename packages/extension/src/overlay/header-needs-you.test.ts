@@ -193,3 +193,117 @@ describe("the interaction modal's header", () => {
     }
   });
 });
+
+describe("a header's reason and follow control follow their own sources", () => {
+  const followStore = () => {
+    const state = new Map<string, boolean>();
+    return {
+      state,
+      deps: {
+        state: (id: string) => state.get(id),
+        set: async (id: string, _space: string, following: boolean) => {
+          state.set(id, following);
+          return true;
+        },
+        say: () => {},
+      },
+    };
+  };
+
+  test("the modal repaints them in place when only they moved, on this page or off it", async () => {
+    for (const local of [true, false]) {
+      const { app, shadow } = makeApp();
+      const f = followStore();
+      f.state.set("c1", false);
+      const off = { ...answered(), spaceId: SPACE };
+      const modal = createInteractionModal(app, {
+        load: (ref) => Promise.resolve(local ? (app.byId(ref.interactionId) ?? null) : off),
+        send: () => Promise.resolve({ ok: true }),
+        follow: f.deps,
+      });
+      shadow.appendChild(modal.element);
+      app.onRender(() => modal.refresh());
+      if (local) app._setInteractions(SPACE, [off]);
+      modal.open({ interactionId: "c1", spaceId: SPACE, local });
+      await flush();
+      const message = modal.element.querySelector(".msg");
+      expect(modal.element.querySelector(".follow-btn")?.textContent).toBe("Follow");
+      expect(modal.element.querySelector(".reason-icon")).toBeNull();
+      // A mention made them follow again, and the Inbox says why it needs them.
+      f.state.set("c1", true);
+      app._setAttention(
+        { needsYou: [{ interactionId: "c1", because: "mentioned" }], waiting: [] },
+        "me",
+      );
+      app.requestRender();
+      await flush();
+      expect(modal.element.querySelector(".follow-btn")?.textContent).toBe("Unfollow");
+      expect(modal.element.querySelector(".reason-icon")?.getAttribute("aria-label")).toBe(
+        "mentioned you",
+      );
+      // Nothing else was rebuilt under the reader.
+      expect(modal.element.querySelector(".msg")).toBe(message);
+    }
+  });
+
+  test("the thread panel paints its control from the store when only the store moved", async () => {
+    const { app, shadow } = makeApp();
+    const f = followStore();
+    f.state.set("c1", true);
+    const panel = createThreadPanel(app, { follow: f.deps });
+    shadow.appendChild(panel.element);
+    app.onRender(() => panel.render());
+    app._setInteractions(SPACE, [answered()]);
+    panel.open("c1");
+    const btn = panel.element.querySelector(".follow-btn") as HTMLButtonElement;
+    expect(btn.textContent).toBe("Unfollow");
+    f.state.set("c1", false);
+    app.requestRender();
+    await flush();
+    expect(btn.textContent).toBe("Follow");
+  });
+
+  test("the panel: thread A's change landing after it moved to B leaves B's control right", async () => {
+    const { app, shadow } = makeApp();
+    const state = new Map<string, boolean>([
+      ["c1", true],
+      ["c2", true],
+    ]);
+    const lands: Array<() => void> = [];
+    const sent: Array<[string, boolean]> = [];
+    const panel = createThreadPanel(app, {
+      follow: {
+        state: (id) => state.get(id),
+        set: (id, _space, following) =>
+          new Promise<boolean>((resolve) => {
+            sent.push([id, following]);
+            lands.push(() => {
+              state.set(id, following);
+              resolve(true);
+            });
+          }),
+        say: () => {},
+      },
+    });
+    shadow.appendChild(panel.element);
+    app.onRender(() => panel.render());
+    app._setInteractions(SPACE, [answered(), answered({ id: "c2" })]);
+    panel.open("c1");
+    const btn = panel.element.querySelector(".follow-btn") as HTMLButtonElement;
+    const click = new (win as Window).MouseEvent("click", { bubbles: true }) as unknown as Event;
+    Object.defineProperty(click, "isTrusted", { value: true });
+    btn.dispatchEvent(click);
+    panel.open("c2");
+    lands[0]?.();
+    await flush();
+    expect(state.get("c1")).toBe(false);
+    expect(btn.textContent).toBe("Unfollow");
+    const again = new (win as Window).MouseEvent("click", { bubbles: true }) as unknown as Event;
+    Object.defineProperty(again, "isTrusted", { value: true });
+    btn.dispatchEvent(again);
+    expect(sent).toEqual([
+      ["c1", false],
+      ["c2", false],
+    ]);
+  });
+});

@@ -12,7 +12,7 @@
 // fetched by id — participant-scoped server truth.
 
 import { previewFirstLine } from "@onlay/protocol";
-import { becauseLabel, shownUrl } from "@onlay/render/interaction-view";
+import { shownUrl } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
 import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { HOSTED_COPY } from "../hosted-copy";
@@ -110,6 +110,8 @@ export interface InteractionModal {
   isOpen(): boolean;
   /** The open thread's id, or null. */
   currentId(): string | null;
+  /** The thread as the modal shows it now (what the person can read), or null. */
+  shown(): Snapshot | null;
   /** Re-render from fresh state when the open row is page-local. */
   refresh(): void;
   /** A server mutation happened somewhere (the SW's attention-tick): re-pull
@@ -200,6 +202,40 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
   function paintStateChip(): void {
     if (!snapshot || !stateChipEl) return;
     stateChipEl.className = `chip ${CHIP_STATES[chipFor(snapshot.state, app.needsYou(snapshot))].cls}`;
+    paintHeadExtras();
+  }
+
+  /** The header's reason icon and follow control, each in a slot of its own. */
+  let reasonSlot: HTMLElement | null = null;
+  let followSlot: HTMLElement | null = null;
+  /**
+   * Repaint the reason and the follow control from their one source each (the
+   * Inbox's reason, the follow store), in place: also when only they moved and
+   * the thread did not, so neither ever offers what is no longer true.
+   */
+  function paintHeadExtras(): void {
+    const s = snapshot;
+    const r = ref;
+    if (!s || !r) return;
+    if (reasonSlot) {
+      const because = String(app.because(s.id) ?? "");
+      if (reasonSlot.dataset.because !== because) {
+        reasonSlot.dataset.because = because;
+        while (reasonSlot.firstChild) reasonSlot.removeChild(reasonSlot.firstChild);
+        const mark = reasonIcon(app.because(s.id));
+        if (mark) reasonSlot.appendChild(mark);
+      }
+    }
+    if (followSlot && deps.follow) {
+      const state = String(deps.follow.state(s.id));
+      const busy = followSlot.querySelector("button")?.disabled === true;
+      if (followSlot.dataset.state !== state && !busy) {
+        followSlot.dataset.state = state;
+        while (followSlot.firstChild) followSlot.removeChild(followSlot.firstChild);
+        const btn = followButton(deps.follow, s.id, r.spaceId, () => paintHeadExtras());
+        if (btn) followSlot.appendChild(btn);
+      }
+    }
   }
 
   function stopPoll(): void {
@@ -361,6 +397,8 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
         ? prevBody.scrollHeight - prevBody.scrollTop - prevBody.clientHeight <= 48
         : false;
     lastRenderedId = snapshot?.id ?? null;
+    reasonSlot = null;
+    followSlot = null;
     while (modal.firstChild) modal.removeChild(modal.firstChild);
     const r = ref;
     if (!r) return;
@@ -387,9 +425,8 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     paintStateChip();
     head.append(kindChip, stateChipEl);
     // Why it needs the reader, as the Inbox says it (beside the state chip).
-    const because = app.because(s.id);
-    const reason = reasonIcon(because);
-    if (reason) head.appendChild(reason);
+    reasonSlot = el("span", "because");
+    head.appendChild(reasonSlot);
     const work = agentWorkStatus(s.agentWork);
     if (work) head.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
     const stakes = isAsk(s) ? s.ask.stakes : undefined;
@@ -436,8 +473,9 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     });
     head.appendChild(copyAgent);
     // Unfollow / Follow: the reader's own choice for this thread, shown once known.
-    const follow = deps.follow ? followButton(deps.follow, s.id, r.spaceId) : null;
-    if (follow) head.appendChild(follow);
+    followSlot = el("span", "follow-slot");
+    head.appendChild(followSlot);
+    paintHeadExtras();
     // Share (members only; a guest never shares): the same section as the side panel.
     const member = !app.isGuest(r.spaceId);
     if (member) {
@@ -825,6 +863,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     close: () => setOpen(false),
     isOpen: () => backdrop.style.display === "block",
     currentId: () => ref?.interactionId ?? null,
+    shown: () => (backdrop.style.display === "block" ? snapshot : null),
     refresh() {
       if (ref?.local && ref !== null) void reload();
       // The person's Inbox may have moved: an off-page thread's chip follows it.

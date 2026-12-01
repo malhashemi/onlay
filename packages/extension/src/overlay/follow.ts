@@ -14,13 +14,16 @@ export interface FollowStore {
   get(id: string): boolean | undefined;
   set(id: string, following: boolean): void;
   /**
-   * A page frame's snapshots for this reader: each thread they take part in
-   * follows unless the frame names it in `notFollowing`.
+   * A page frame's snapshots for this reader: a thread a read by id already
+   * said they follow (or not) follows unless the frame names it in
+   * `notFollowing`; a frame without that list changes nothing.
    */
   noteFrame(
-    snaps: ReadonlyArray<{ id: string; participants: readonly string[] }>,
+    snaps: ReadonlyArray<{ id: string; kind: string; participants: readonly string[] }>,
     selfId: string | null,
     notFollowing: readonly string[] | undefined,
+    /** The frame could not say (too large): what it holds is not known, not followed. */
+    unknown?: boolean,
   ): void;
   /** Another account's: forget everything. */
   clear(): void;
@@ -33,12 +36,20 @@ export function createFollowStore(): FollowStore {
     set: (id, following) => {
       known.set(id, following);
     },
-    noteFrame(snaps, selfId, notFollowing) {
+    noteFrame(snaps, selfId, notFollowing, unknown) {
       if (selfId === null) return;
-      const off = new Set(notFollowing ?? []);
       for (const s of snaps) {
-        if (s.participants.includes(selfId)) known.set(s.id, !off.has(s.id));
-        else known.delete(s.id);
+        // An Ask is not followed (its attention is its own), so it has no control;
+        // a frame that could not say leaves the thread unknown.
+        if (unknown || s.kind === "ask" || !s.participants.includes(selfId)) {
+          known.delete(s.id);
+          continue;
+        }
+        // Only a server that says it (the list, empty included) keeps a thread's
+        // state current, and only once a read by id said it: an older server
+        // never makes a control appear.
+        if (notFollowing !== undefined && known.has(s.id))
+          known.set(s.id, !notFollowing.includes(s.id));
       }
     },
     clear: () => known.clear(),
@@ -64,9 +75,11 @@ function paint(btn: HTMLButtonElement, following: boolean): void {
 }
 
 /**
- * Change the reader's follow state from a control: only after a trusted
- * click (the caller checks), the label changes once the space has, and the
- * outcome is said politely.
+ * Change the reader's follow state for one thread, from a control: only after
+ * a trusted click (the caller checks). The store is the one truth: the change
+ * is read from it, written to it once the space took it, and the control
+ * repaints from it (`onChanged`); the completion touches no control, so one
+ * that lands after the control moved on to another thread leaves it as it is.
  */
 export function toggleFollow(
   deps: FollowDeps,
@@ -75,29 +88,25 @@ export function toggleFollow(
   spaceId: string,
   onChanged?: () => void,
 ): void {
-  const next = btn.dataset.following !== "true";
+  const now = deps.state(id);
+  if (now === undefined) return;
+  const next = !now;
   btn.disabled = true;
+  const done = (text: string): void => {
+    btn.disabled = false;
+    deps.say(text);
+    onChanged?.();
+  };
   void deps.set(id, spaceId, next).then(
-    (ok) => {
-      btn.disabled = false;
-      if (!ok) {
-        deps.say(FOLLOW_COPY.failed);
-        return;
-      }
-      paint(btn, next);
-      deps.say(next ? FOLLOW_COPY.following : FOLLOW_COPY.unfollowed);
-      onChanged?.();
-    },
-    () => {
-      btn.disabled = false;
-      deps.say(FOLLOW_COPY.failed);
-    },
+    (ok) => done(ok ? (next ? FOLLOW_COPY.following : FOLLOW_COPY.unfollowed) : FOLLOW_COPY.failed),
+    () => done(FOLLOW_COPY.failed),
   );
 }
 
 /**
  * The control for one thread, or null while the reader's state there is not
- * known (they never took part, or no read has said yet).
+ * known (they never took part, or no read has said yet). It repaints from the
+ * store once a change lands.
  */
 export function followButton(
   deps: FollowDeps,
@@ -112,7 +121,10 @@ export function followButton(
   paint(btn, now);
   btn.addEventListener("click", (e) => {
     if (!e.isTrusted || btn.disabled) return;
-    toggleFollow(deps, btn, id, spaceId, onChanged);
+    toggleFollow(deps, btn, id, spaceId, () => {
+      paintFollow(btn, deps.state(id));
+      onChanged?.();
+    });
   });
   return btn;
 }

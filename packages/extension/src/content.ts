@@ -36,12 +36,8 @@ import {
   LAST_SPACE_KEY,
   type InteractionSnap as Snapshot,
 } from "./overlay/app";
-import {
-  type ArrivalItem,
-  arrivalWhere,
-  createArrivalCard,
-  parseArrivalItems,
-} from "./overlay/arrival-card";
+import { type ArrivalItem, arrivalWhere, createArrivalCard } from "./overlay/arrival-card";
+import { receiveArrival } from "./overlay/arrival-receiver";
 import { createBatchTray } from "./overlay/batch";
 import { captureQueueBusy, captureSnapshot, registerPreviewGuard } from "./overlay/capture";
 import { bindCapture } from "./overlay/capture/binding";
@@ -101,6 +97,7 @@ import { createInteractionModal, type ModalRef } from "./overlay/interaction-mod
 import { chromeShownStore, createKeptLayer } from "./overlay/kept-layer";
 import { recoverKept } from "./overlay/kept-recovery";
 import { createLauncherOrb, createPrefsPosStore } from "./overlay/launcher";
+import { needsTotalFrom } from "./overlay/needs-total";
 import { ownsEditHere } from "./overlay/ownership";
 import { pageKey, samePage } from "./overlay/page-url";
 import type { PersonView } from "./overlay/people";
@@ -108,6 +105,7 @@ import { createPinLayer } from "./overlay/pins";
 import { createRemountGate } from "./overlay/remount-gate";
 import { mayFulfilFreshLook } from "./overlay/resnap-model";
 import { sanitizeElement } from "./overlay/sanitize";
+import { createSeenTracker, newestShown } from "./overlay/seen-mark";
 import { SHADOW_MODE } from "./overlay/shadow-mode";
 import { createChordDispatcher } from "./overlay/shortcuts";
 import { noteInteractionSpace, spaceOfInteraction, spaceOfSet } from "./overlay/space-of";
@@ -450,19 +448,20 @@ declare global {
 
     // ── seeing what is open: a new message in the thread the person has open,
     // on a visible tab, is marked seen (their own act; never broadcast) ──
-    /** Per open thread, the newest message number already counted as seen. */
-    const seenUpTo = new Map<string, number>();
-    function newestMsg(s: Snapshot): number {
-      let n = 0;
-      for (const m of s.thread) {
-        if (m.system) continue;
-        const k = Number.parseInt(m.msgId.slice(1), 10);
-        if (Number.isFinite(k) && k > n) n = k;
-      }
-      return n;
+    /** What each open thread has had marked seen (moves on only once the space took it). */
+    const seen = createSeenTracker({
+      send: (spaceId, id, upTo) => callInteraction(spaceId, id, "seen", { upTo }),
+    });
+    /** The thread as an open surface shows it now (what the person can read), or null. */
+    function shownThread(id: string): Snapshot | null {
+      if (thread.isOpen() && thread.currentId() === id)
+        return app.byId(id) ?? frameOwner(id)?.snap ?? null;
+      // A modal stepped aside for a pick shows nothing.
+      if (modal.isOpen() && !modalAside && modal.currentId() === id) return modal.shown();
+      return null;
     }
-    /** The threads open in this tab's surfaces whose snapshot this document holds. */
-    function openLocalThreads(): Snapshot[] {
+    /** The threads open in this tab's surfaces, as they show them. */
+    function openShownThreads(): Snapshot[] {
       const ids = new Set<string>();
       if (thread.isOpen()) {
         const id = thread.currentId();
@@ -472,27 +471,12 @@ declare global {
         const id = modal.currentId();
         if (id) ids.add(id);
       }
-      const out: Snapshot[] = [];
-      for (const id of ids) {
-        const s = app.byId(id) ?? frameOwner(id)?.snap;
-        if (s) out.push(s);
-      }
-      return out;
+      return [...ids].map(shownThread).filter((s): s is Snapshot => s !== null);
     }
     function markOpenSeen(): void {
       if (!isTopFrame || document.visibilityState !== "visible") return;
-      for (const s of openLocalThreads()) {
-        const n = newestMsg(s);
-        const was = seenUpTo.get(s.id);
-        // Opening it read it by id, which counted it seen up to then.
-        if (was === undefined) {
-          seenUpTo.set(s.id, n);
-          continue;
-        }
-        if (n <= was) continue;
-        seenUpTo.set(s.id, n);
-        void callInteraction(s.spaceId, s.id, "seen", { upTo: `m${n}` });
-      }
+      for (const s of openShownThreads())
+        seen.showing({ id: s.id, spaceId: s.spaceId, shown: newestShown(s.thread) });
     }
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
@@ -507,7 +491,7 @@ declare global {
     const threadDeps: Parameters<typeof createThreadPanel>[1] = {
       onOpened: (id) => {
         const spaceId = app.byId(id)?.spaceId ?? spaceOfInteraction(id);
-        seenUpTo.delete(id);
+        seen.opened(id);
         // Gone for this person (R3-C8): the panel closes with a note.
         if (spaceId) readById(spaceId, id, () => closeThreadIfGone(id));
       },
@@ -625,26 +609,28 @@ declare global {
 
     // ── the command bar ──
     /** The Inbox merged across spaces (`/api/inbox` through the SW; fail-soft null). */
-    function fetchAttention(): Promise<AttentionLists | null> {
+    function fetchAttention(cached = false): Promise<AttentionLists | null> {
       try {
-        return chrome.runtime.sendMessage({ type: "getInbox" }).then(
-          (res: { ok?: boolean; attention?: AttentionLists | null } | undefined) => {
-            const a = res?.ok ? res.attention : null;
-            if (!a) return null;
-            const lists = {
-              needsYou: a.needsYou ?? [],
-              waiting: a.waiting ?? [],
-              recent: a.recent ?? [],
-            };
-            for (const r of [...lists.needsYou, ...lists.waiting, ...lists.recent])
-              noteInteractionSpace(r.interactionId, r.spaceId);
-            // The thread's header and the pins say what this Inbox says.
-            app._setAttention(lists, app.selfId());
-            app.requestRender();
-            return lists;
-          },
-          () => null,
-        );
+        return chrome.runtime
+          .sendMessage({ type: "getInbox", ...(cached ? { cached: true } : {}) })
+          .then(
+            (res: { ok?: boolean; attention?: AttentionLists | null } | undefined) => {
+              const a = res?.ok ? res.attention : null;
+              if (!a) return null;
+              const lists = {
+                needsYou: a.needsYou ?? [],
+                waiting: a.waiting ?? [],
+                recent: a.recent ?? [],
+              };
+              for (const r of [...lists.needsYou, ...lists.waiting, ...lists.recent])
+                noteInteractionSpace(r.interactionId, r.spaceId);
+              // The thread's header and the pins say what this Inbox says.
+              app._setAttention(lists, app.selfId());
+              app.requestRender();
+              return lists;
+            },
+            () => null,
+          );
       } catch {
         return Promise.resolve(null); // stale context (F-053)
       }
@@ -660,6 +646,7 @@ declare global {
     let needsYouTotal: number | null = null;
     function pullAttention(): void {
       if (!signedIn || !ownsBlocks) return;
+      const asked = { generation: accountGeneration(), personId: app.selfId() };
       try {
         void chrome.runtime.sendMessage({ type: "getAttention" }).then(
           (
@@ -671,11 +658,17 @@ declare global {
                 }
               | undefined,
           ) => {
-            if (!res?.attention) return;
-            needsYouTotal =
-              typeof res.needsYouCount === "number" && Number.isFinite(res.needsYouCount)
-                ? res.needsYouCount
-                : null;
+            // Taken only for the person and account it was asked for, still signed in now.
+            const total = needsTotalFrom(res, asked, {
+              generation: accountGeneration(),
+              personId: app.selfId(),
+            });
+            if (total === "late") return;
+            needsYouTotal = total;
+            if (!res?.attention) {
+              app.requestRender();
+              return;
+            }
             app._setAttention(res.attention, res.personId ?? null);
             app.requestRender();
           },
@@ -687,18 +680,20 @@ declare global {
     }
 
     /** An explicit open: the by-id read the server counts as this person opening it. */
-    function readById(spaceId: string, id: string, onGone?: () => void): void {
+    function readById(spaceId: string, id: string, onGone?: () => void, peek = false): void {
       try {
-        void chrome.runtime.sendMessage({ type: "getInteraction", spaceId, id }).then(
-          (res: { notFound?: boolean; following?: unknown } | undefined) => {
-            if (res?.notFound === true) onGone?.();
-            if (typeof res?.following === "boolean") {
-              follow.set(id, res.following);
-              app.requestRender();
-            }
-          },
-          () => {},
-        );
+        void chrome.runtime
+          .sendMessage({ type: "getInteraction", spaceId, id, ...(peek ? { peek: true } : {}) })
+          .then(
+            (res: { notFound?: boolean; following?: unknown } | undefined) => {
+              if (res?.notFound === true) onGone?.();
+              if (typeof res?.following === "boolean") {
+                follow.set(id, res.following);
+                app.requestRender();
+              }
+            },
+            () => {},
+          );
       } catch {
         /* stale context */
       }
@@ -819,7 +814,7 @@ declare global {
       // An off-page row's load is already the by-id read; a local one is not.
       follow: followDeps,
       onOpened: (ref) => {
-        seenUpTo.delete(ref.interactionId);
+        seen.opened(ref.interactionId);
         if (app.byId(ref.interactionId) || frameOwner(ref.interactionId))
           readById(ref.spaceId, ref.interactionId, () => {
             if (!modal.isOpen() || modal.currentId() !== ref.interactionId) return;
@@ -1233,7 +1228,8 @@ declare global {
         () => arrivalCard.dismiss(),
         () => {
           follow.clear();
-          seenUpTo.clear();
+          seen.forget();
+          needsYouTotal = null;
         },
         () => setMode("off"),
       ]) {
@@ -1960,6 +1956,7 @@ declare global {
       kept?: KeptEdit[];
       keptOmitted?: string[];
       notFollowing?: string[];
+      followUnknown?: boolean;
     }): void {
       if (!ownsBlocks) return;
       // Every snapshot is a space's: an untagged frame has nowhere to go.
@@ -1977,9 +1974,10 @@ declare global {
               .map((s) => s.id),
           )
         : null;
+      // Which of them this reader stopped following: their own frame says (theirs
+      // alone), noted before the snapshots render so the controls show it.
+      follow.noteFrame(scoped, app.selfId(), msg.notFollowing, msg.followUnknown === true);
       app._setInteractions(spaceId, scoped);
-      // Which of them this reader stopped following: their own frame says (theirs alone).
-      follow.noteFrame(scoped, app.selfId(), msg.notFollowing);
       // These snapshots are as of the newest access revision this frame knows (3-F5).
       snapRev.set(spaceId, knownRev.get(spaceId) ?? 0);
       if (before) {
@@ -2141,6 +2139,8 @@ declare global {
       // Drafts and what is open belong to that account too (2-M1): the next
       // person on this tab finds none of them.
       setDraftScope(next);
+      // Another account's count is not this one's (the next read says).
+      if (prev !== next) needsYouTotal = null;
       if (prev !== next && statusApplied) closePrivateSurfaces();
       // The tray's edits, their previews and the Edit a failed send was
       // retrying into belong to that account too, in every frame (2-E2).
@@ -2243,7 +2243,8 @@ declare global {
               const id = thread.isOpen() ? thread.currentId() : null;
               return id ? { id, spaceId: app.byId(id)?.spaceId ?? spaceOfInteraction(id) } : null;
             },
-            readById: (sp, id, gone) => readById(sp, id, gone),
+            // An automatic re-read after an access change: a peek, never the person seeing it.
+            readById: (sp, id, gone) => readById(sp, id, gone, true),
             closeIfStill: (id) => closeThreadIfGone(id),
             resync: () => {
               if (!connected) return;
@@ -2271,8 +2272,10 @@ declare global {
           modal.remoteTick();
           return;
         case "attention-updated":
-          // The service worker read the Inbox anew: headers and pins follow it.
+          // The service worker read the Inbox anew: headers and pins follow it,
+          // and so does an open Inbox (from the copy it kept: no server call).
           pullAttention();
+          if (commandBar.isOpen()) commandBar.refreshAttention(true);
           return;
         case "interaction-receipt":
           // A refused react must revert its optimistic paint — re-pull truth.
@@ -2334,37 +2337,24 @@ declare global {
     // showing here is marked seen instead of announced.
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type !== "arrival") return false;
-      if (!isTopFrame || !orbMounted || !signedIn || document.visibilityState !== "visible") {
-        sendResponse({ handled: false });
-        return false;
-      }
-      const items = parseArrivalItems(msg.items).filter((i) => app.space(i.spaceId) !== undefined);
-      const open = new Set(openLocalThreads().map((s) => s.id));
-      for (const id of [
-        thread.isOpen() ? thread.currentId() : null,
-        modal.isOpen() ? modal.currentId() : null,
-      ])
-        if (id) open.add(id);
-      const fresh: ArrivalItem[] = [];
-      for (const item of items) {
-        if (!open.has(item.interactionId)) {
-          fresh.push(item);
-          continue;
-        }
-        // Open and showing: it is seen, not announced.
-        void callInteraction(item.spaceId, item.interactionId, "seen", {
-          ...(item.msgId !== undefined ? { upTo: item.msgId } : {}),
-        });
-      }
-      const newest = fresh.at(-1);
-      if (!newest) {
-        sendResponse({ handled: true, shown: false });
-        return false;
-      }
-      arrivalCard.show({ newest, more: new Set(fresh.map((i) => i.interactionId)).size - 1 });
-      orb.ping();
-      sendResponse({ handled: true, shown: true });
-      return false;
+      void receiveArrival(msg as Record<string, unknown>, {
+        ready: () => isTopFrame && orbMounted && signedIn && document.visibilityState === "visible",
+        generation: () => accountGeneration(),
+        accessRev: (spaceId) => (app.space(spaceId) ? (knownRev.get(spaceId) ?? 0) : null),
+        shownThread: (id) => shownThread(id)?.thread ?? null,
+        markSeen: (item) =>
+          item.msgId === undefined
+            ? Promise.resolve(false)
+            : callInteraction(item.spaceId, item.interactionId, "seen", { upTo: item.msgId }),
+        show: (batch) => {
+          arrivalCard.show(batch);
+          const up = arrivalCard.isShown() && arrivalCard.element.isConnected;
+          if (up) orb.ping();
+          return up;
+        },
+        now: () => Date.now(),
+      }).then(sendResponse, () => sendResponse({ handled: false }));
+      return true;
     });
     // The service worker's "is this document still here" (2-F5).
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

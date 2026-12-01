@@ -1,44 +1,65 @@
 // Arrivals are announced once, on the tab the person is looking at when it
-// shows the card, else as one system notification; never both.
+// shows the card, else as one system notification; never both, and never
+// anything of one account once the account moved on.
 import { describe, expect, test } from "bun:test";
 import {
   type AnnouncerPorts,
   type Arrival,
+  CARD_THREADS,
+  type CardPayload,
   createAnnouncer,
   GATHER_MS,
-  threadCount,
+  GROUPED_NOTIFICATION_ID,
+  notificationFor,
 } from "./arrivals";
 
 const arrival = (n: number, over: Partial<Arrival> = {}): Arrival => ({
   spaceId: "s_aaaaaaaaaaaaaaaaaaaa",
-  interactionId: `00000000-0000-4000-8000-00000000000${n % 10}`,
+  interactionId: `00000000-0000-4000-8000-${String(n % 1000).padStart(12, "0")}`,
   kind: "comment",
   title: "Maya replied",
   body: `message ${n}`,
   msgId: `m${n}`,
+  rev: 0,
   ...over,
 });
 
-function rig(opts: { tab?: number | null; answer?: { handled: boolean } | null } = {}) {
+function rig(
+  opts: {
+    tab?: number | null;
+    answer?: { handled: boolean } | null;
+    notifies?: boolean;
+    /** Runs while the looked-at tab is being found (an account change, say). */
+    duringLookup?: () => void;
+  } = {},
+) {
   const timers: Array<() => void> = [];
-  let announced: string[] = [];
+  const store: { generation: number; keys: string[] } = { generation: 1, keys: [] };
   let generation = 1;
-  const asked: Array<{ tabId: number; items: Arrival[] }> = [];
+  const revs: Record<string, number> = {};
+  const asked: Array<{ tabId: number; payload: CardPayload }> = [];
   const notified: Arrival[][] = [];
   const ports: AnnouncerPorts = {
-    announced: async () => announced,
-    remember: async (keys) => {
-      announced = keys;
+    announced: async (g) => (store.generation === g ? store.keys : []),
+    remember: async (keys, g) => {
+      if (g !== generation) throw new Error("remembered under another account");
+      store.generation = g;
+      store.keys = keys;
     },
-    lookedAt: async () => (opts.tab === null ? null : { tabId: opts.tab ?? 7 }),
-    askTab: async (tabId, items) => {
-      asked.push({ tabId, items });
+    lookedAt: async () => {
+      opts.duringLookup?.();
+      return opts.tab === null ? null : { tabId: opts.tab ?? 7 };
+    },
+    askTab: async (tabId, payload) => {
+      asked.push({ tabId, payload });
       return opts.answer === undefined ? { handled: true } : opts.answer;
     },
     notify: async (items) => {
       notified.push(items);
+      return opts.notifies ?? true;
     },
     generation: () => generation,
+    revs: async () => ({ ...revs }),
     setTimer: (fn, ms) => {
       expect(ms).toBe(GATHER_MS);
       timers.push(fn);
@@ -55,19 +76,25 @@ function rig(opts: { tab?: number | null; answer?: { handled: boolean } | null }
     tick,
     asked,
     notified,
+    store,
     setGeneration: (g: number) => {
       generation = g;
+    },
+    /** The space's access changed (a guest lost a thread, say). */
+    accessChanged: (spaceId: string) => {
+      revs[spaceId] = (revs[spaceId] ?? 0) + 1;
     },
   };
 }
 
 describe("arrivals", () => {
-  test("the looked-at tab shows it, and nothing else is told", async () => {
+  test("the looked-at tab shows it, under the account it belongs to, and nothing else is told", async () => {
     const r = rig();
     r.a.push(arrival(1), 1);
     await r.tick();
     expect(r.asked).toHaveLength(1);
     expect(r.asked[0]?.tabId).toBe(7);
+    expect(r.asked[0]?.payload.generation).toBe(1);
     expect(r.notified).toEqual([]);
   });
 
@@ -99,15 +126,26 @@ describe("arrivals", () => {
     }
   });
 
-  test("several arriving together are one card (or one notification)", async () => {
+  test("several arriving together are one card: the newest of each thread and how many", async () => {
     const r = rig();
     r.a.push(arrival(1), 1);
     r.a.push(arrival(2), 1);
-    r.a.push(arrival(3), 1);
+    r.a.push(arrival(1001, { interactionId: arrival(1).interactionId, msgId: "m9" }), 1);
     await r.tick();
     expect(r.asked).toHaveLength(1);
-    expect(r.asked[0]?.items.map((i) => i.msgId)).toEqual(["m1", "m2", "m3"]);
-    expect(threadCount(r.asked[0]?.items ?? [])).toBe(3);
+    const payload = r.asked[0]?.payload;
+    expect(payload?.threads).toBe(2);
+    expect(payload?.items.map((i) => i.msgId)).toEqual(["m2", "m9"]);
+  });
+
+  test("more threads than a card message carries: the newest ones, and the count of all", async () => {
+    const r = rig();
+    for (let i = 1; i <= CARD_THREADS + 10; i++) r.a.push(arrival(i), 1);
+    await r.tick();
+    const payload = r.asked[0]?.payload;
+    expect(payload?.items).toHaveLength(CARD_THREADS);
+    expect(payload?.threads).toBe(CARD_THREADS + 10);
+    expect(payload?.items.at(-1)?.msgId).toBe(`m${CARD_THREADS + 10}`);
   });
 
   test("an arrival from an account that is no longer signed in is dropped", async () => {
@@ -117,5 +155,79 @@ describe("arrivals", () => {
     await r.tick();
     expect(r.asked).toEqual([]);
     expect(r.notified).toEqual([]);
+  });
+
+  test("the account changing while the looked-at tab is found: nothing reaches a tab or the tray, nothing is recorded", async () => {
+    let r: ReturnType<typeof rig> | null = null;
+    r = rig({ duringLookup: () => r?.setGeneration(2) });
+    r.a.push(arrival(1), 1);
+    await r.tick();
+    expect(r.asked).toEqual([]);
+    expect(r.notified).toEqual([]);
+    expect(r.store.keys).toEqual([]);
+  });
+
+  test("access changing in the space while the looked-at tab is found: nothing reaches a tab or the tray", async () => {
+    let r: ReturnType<typeof rig> | null = null;
+    r = rig({ duringLookup: () => r?.accessChanged("s_aaaaaaaaaaaaaaaaaaaa") });
+    r.a.push(arrival(1), 1);
+    await r.tick();
+    expect(r.asked).toEqual([]);
+    expect(r.notified).toEqual([]);
+    expect(r.store.keys).toEqual([]);
+  });
+
+  test("the card message carries each space's revision it was checked against", async () => {
+    const r = rig();
+    r.a.push(arrival(1), 1);
+    await r.tick();
+    expect(r.asked[0]?.payload.revs).toEqual({ s_aaaaaaaaaaaaaaaaaaaa: 0 });
+  });
+
+  test("an arrival with no message (an Edit ready to verify) is announced once too, by its event", async () => {
+    const r = rig();
+    const { msgId: _m, ...verify } = arrival(1, {
+      because: "verify",
+      eventId: "verify@4:verifying",
+    });
+    r.a.push(verify, 1);
+    await r.tick();
+    r.a.push(verify, 1);
+    await r.tick();
+    expect(r.asked).toHaveLength(1);
+  });
+
+  test("nothing is recorded as announced until it was: a notification that failed leaves it to come again", async () => {
+    const r = rig({ tab: null, notifies: false });
+    r.a.push(arrival(1), 1);
+    await r.tick();
+    expect(r.store.keys).toEqual([]);
+    r.a.push(arrival(1), 1);
+    await r.tick();
+    expect(r.notified).toHaveLength(2);
+  });
+});
+
+describe("the system notification", () => {
+  const where = { multiSpace: false, spaceName: () => "Acme" };
+
+  test("one thread opens that thread", () => {
+    const n = notificationFor([arrival(1, { url: "https://acme.example/pricing" })], where);
+    expect(n?.title).toBe("Maya replied");
+    expect(n?.message).toBe("message 1");
+    expect(n?.contextMessage).toBe("acme.example/pricing");
+    expect(n?.target).toEqual({
+      spaceId: "s_aaaaaaaaaaaaaaaaaaaa",
+      interactionId: arrival(1).interactionId,
+      url: "https://acme.example/pricing",
+    });
+  });
+
+  test("several threads open the Inbox", () => {
+    const n = notificationFor([arrival(1), arrival(2)], where);
+    expect(n?.id).toBe(GROUPED_NOTIFICATION_ID);
+    expect(n?.title).toBe("2 items need you in Onlay");
+    expect(n?.message).toBe("Open your Inbox to see what's new.");
+    expect(n?.target).toEqual({ inbox: true });
   });
 });
