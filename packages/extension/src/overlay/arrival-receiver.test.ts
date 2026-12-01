@@ -132,4 +132,10 @@ describe("an arrival on the looked-at tab", () => {
     expect(await receiveArrival(r.msg({ threads: 2 }), r.deps)).toEqual({ handled: true });
     expect(r.shown).toEqual([]);
   });
+
+  test("every arrival it was sent seen, but more threads arrived than it was sent: not handled", async () => {
+    const r = rig({ shownThread: () => [{ msgId: "m2" }, { msgId: "m5" }] });
+    expect(await receiveArrival(r.msg({ threads: 3 }), r.deps)).toEqual({ handled: false });
+    expect(r.shown).toEqual([]);
+  });
 });

@@ -5,7 +5,7 @@
 // (the service worker's system notification comes then instead), marks seen
 // only a message its open thread already shows (and announces it after all if
 // that mark fails), and says "handled" only when a card is really on screen,
-// or every arrival was seen.
+// or every arrival was seen and none was left out of the message.
 import { type ArrivalBatch, type ArrivalItem, parseArrivalItems } from "./arrival-card";
 import { splitArrivals } from "./seen-mark";
 
@@ -38,7 +38,8 @@ export async function receiveArrival(
   if (!still()) return no;
   const revs = (msg.revs ?? {}) as Record<string, unknown>;
   // Only arrivals of this account, from a space whose access is as it was when they came.
-  const items = parseArrivalItems(msg.items).filter((i) => {
+  const sent = parseArrivalItems(msg.items);
+  const items = sent.filter((i) => {
     const rev = deps.accessRev(i.spaceId);
     return rev !== null && revs[i.spaceId] === rev;
   });
@@ -47,11 +48,14 @@ export async function receiveArrival(
   const seenOk = await Promise.all(split.seen.map((i) => deps.markSeen(i)));
   // A mark that failed: the person is told after all.
   const announce = [...split.announce, ...split.seen.filter((_, n) => !seenOk[n])];
-  if (announce.length === 0) return { handled: true };
+  const threads = typeof msg.threads === "number" ? msg.threads : 0;
+  // Every arrival seen: handled, unless more threads arrived than this message
+  // carried. Those were shown to no one, so the system notification tells them.
+  if (announce.length === 0)
+    return { handled: threads <= new Set(sent.map((i) => i.interactionId)).size };
   if (!still()) return no;
   const seenThreads = new Set(split.seen.filter((_, n) => seenOk[n]).map((i) => i.interactionId))
     .size;
-  const threads = typeof msg.threads === "number" ? msg.threads : 0;
   const announced = new Set(announce.map((i) => i.interactionId)).size;
   const newest = announce.at(-1);
   if (!newest) return no;
