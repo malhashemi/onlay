@@ -259,7 +259,7 @@ describe("settings", () => {
     const row = [...screen.node.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Extension"),
     );
-    expect(row?.textContent).toContain("Install Onlay in Chrome");
+    expect(row?.textContent).toContain("Add to Chrome or install the unpacked build");
     const click = new MouseEvent("click", { bubbles: true });
     Object.defineProperty(click, "isTrusted", { value: true });
     row?.dispatchEvent(click);
@@ -790,9 +790,11 @@ describe("inbox: why a row is there", () => {
     await settle();
     const text = screen.node.textContent ?? "";
     expect(text).toContain("shared one");
-    expect(text).toContain("shared with you");
     expect(text).not.toContain("from-the-future");
-    expect(screen.node.querySelectorAll(".because")).toHaveLength(1);
+    const icons = screen.node.querySelectorAll(".reason-icon");
+    expect(icons).toHaveLength(1);
+    expect(icons[0]?.getAttribute("aria-label")).toBe("shared with you");
+    expect(icons[0]?.getAttribute("role")).toBe("img");
     screen.dispose?.();
   });
 });
@@ -979,7 +981,9 @@ describe("thread: following it", () => {
     const { screen } = mount(meWith("member"), server(sent), (ctx) => threadScreen(ctx, S, IID));
     await settle();
     await settle();
-    expect(screen.node.querySelector(".detail-chips .because")?.textContent).toBe("new reply");
+    const reason = screen.node.querySelector(".detail-chips .reason-icon");
+    expect(reason?.getAttribute("aria-label")).toBe("new reply");
+    expect(reason?.getAttribute("title")).toBe("new reply");
     const btn = screen.node.querySelector<HTMLButtonElement>(".follow-pill");
     expect(btn?.textContent).toBe("Unfollow");
     expect(btn?.title).toBe("Stop following new replies in this thread. Mentions still reach you.");
@@ -1041,7 +1045,7 @@ describe("inbox: a followed thread's new reply", () => {
     const { screen } = mount(meWith("member"), server, (ctx) => inboxScreen(ctx));
     await settle();
     await settle();
-    expect(screen.node.querySelector(".because")?.textContent).toBe("new reply");
+    expect(screen.node.querySelector(".reason-icon")?.getAttribute("aria-label")).toBe("new reply");
     screen.dispose?.();
   });
 });

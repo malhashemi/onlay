@@ -8,7 +8,7 @@
 // implementation state. The panel is a pure view — it re-renders from the
 // latest snapshot.
 import { previewFirstLine, type RawThreadMsg } from "@onlay/protocol";
-import { becauseLabel, showsAgentWork } from "@onlay/render/interaction-view";
+import { showsAgentWork } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
 import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { getPrefs, patchPrefs } from "../prefs";
@@ -45,6 +45,7 @@ import {
   isLiveState,
   KINDS,
 } from "./kinds";
+import { reasonIcon } from "./reason-icon";
 import { isCaptureDue } from "./resnap-model";
 import { clientIdFor, confirmSend } from "./send-ids";
 
@@ -559,10 +560,11 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
   /** Why it needs the reader (the Inbox's reason) and its agent work, never both "answered". */
   function paintReason(s: Snapshot): void {
     const because = app.because(s.id);
-    const reason = becauseLabel(because);
     if (reasonEl) {
-      reasonEl.textContent = reason ? `· ${reason}` : "";
-      reasonEl.style.display = reason ? "" : "none";
+      while (reasonEl.firstChild) reasonEl.removeChild(reasonEl.firstChild);
+      const mark = reasonIcon(because);
+      if (mark) reasonEl.appendChild(mark);
+      reasonEl.style.display = mark ? "" : "none";
     }
     const work = agentWorkStatus(s.agentWork);
     if (workEl) {
@@ -647,7 +649,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
     if (s.anchorLost) meta.append(el("span", "dim", "· anchor lost"));
     // Why it needs the reader, as the Inbox says it (beside the state chip),
     // and its agent work: painted in place when only the Inbox moves.
-    reasonEl = el("span", "dim because");
+    reasonEl = el("span", "because");
     workEl = el("span", "dim");
     meta.append(reasonEl, workEl);
     paintReason(s);

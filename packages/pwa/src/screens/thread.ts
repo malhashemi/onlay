@@ -32,7 +32,6 @@ import {
   anchorLabel,
   askIsOpen,
   attachmentCaptures,
-  becauseLabel,
   canFollowThrough,
   captureResidueLine,
   chipState,
@@ -61,6 +60,7 @@ import { offlineBanner } from "../components/banner";
 import { kindChip, stakesDot, stateChip } from "../components/chip";
 import { type CompareCard, compareCard } from "../components/compare-card";
 import { type Composer, composer, serializeWire, wireForEditing } from "../components/composer";
+import { reasonGlyph } from "../components/glyphs";
 import { fencedText, renderRichText } from "../components/rich-text";
 import { failureToast, toast } from "../components/toast";
 import {
@@ -293,7 +293,7 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
         attention = indexAttention(res.data);
         if (lastSnap && needsMe(lastSnap) !== before) {
           body
-            .querySelector(".detail-chips > .state-chip:not(.agent-work):not(.because)")
+            .querySelector(".detail-chips > .state-chip:not(.agent-work)")
             ?.replaceWith(stateChip(chipState(lastSnap.state, needsMe(lastSnap))));
         }
         // The reason beside it follows the Inbox too, in place.
@@ -405,8 +405,8 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
     const chips = el("div", "detail-chips");
     chips.append(kindChip(s.kind, kindLabel(s.kind)));
     chips.append(stateChip(chipState(s.state, waits)));
-    // Why it needs the reader, as their Inbox says it.
-    const reasonChip = el("span", "state-chip because");
+    // Why it needs the reader, as their Inbox says it: an icon named by its words.
+    const reasonChip = el("span", "because");
     paintReason(reasonChip);
     chips.append(reasonChip);
     const dot = stakesDot(s.ask?.stakes);
@@ -496,9 +496,10 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
 
   /** The reason chip's words, from the reader's Inbox; hidden when there is none. */
   function paintReason(chip: HTMLElement): void {
-    const label = becauseLabel(attention?.get(id)?.because);
-    chip.textContent = label ?? "";
-    chip.hidden = label === null;
+    clear(chip);
+    const mark = reasonGlyph(attention?.get(id)?.because);
+    if (mark) chip.append(mark);
+    chip.hidden = mark === null;
   }
 
   /** The follow control, once the reader's own read said whether they follow. */

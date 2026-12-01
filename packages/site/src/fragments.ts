@@ -211,6 +211,7 @@ function editFragment(deps: FragmentDeps): HTMLElement {
       variants: { status: "previewing", variants, shown: 0 },
       agentWork: "answered",
       needsYou: true,
+      because: "agent-answered",
       createdAt: deps.now,
     },
     deps,
@@ -241,6 +242,7 @@ function agentFragment(deps: FragmentDeps): HTMLElement {
       ],
       agentWork: "answered",
       needsYou: true,
+      because: "agent-answered",
       createdAt: deps.now,
     },
     deps,
@@ -268,6 +270,7 @@ function inboxFragment(deps: FragmentDeps): HTMLElement {
       change: { intent: S.inbox[0], method: "variant-set", count: 2 },
       agentWork: "answered",
       needsYou: true,
+      because: "agent-answered",
       space: OWN.demo.space,
     },
     {
@@ -279,6 +282,7 @@ function inboxFragment(deps: FragmentDeps): HTMLElement {
       anchor: { selector: "b", label: S.planStudioPrice, target: "" },
       thread: text(DANIEL, S.inbox[1]),
       needsYou: true,
+      because: "mentioned",
       space: S.workspace,
     },
     {

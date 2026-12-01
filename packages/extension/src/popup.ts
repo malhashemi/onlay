@@ -5,7 +5,7 @@
 // createElement (no innerHTML), same grammar as the overlay.
 
 import type { InboxRow, Person, PersonSummary, SpaceSummary } from "@onlay/protocol";
-import { shownUrl } from "@onlay/render/interaction-view";
+import { reasonMark, shownUrl, showsAgentWork } from "@onlay/render/interaction-view";
 import { HOSTED_COPY } from "./hosted-copy";
 import { CAPTURE_GRANT_ORIGINS, captureFidelityModel } from "./options-model";
 import { AGENT_WORK_LABEL, KINDS } from "./overlay/kinds";
@@ -147,7 +147,19 @@ function rowEl(item: LiveRow): HTMLElement {
   if ((status?.spaces.length ?? 0) > 1)
     meta.appendChild(el("span", "place", spaceName(item.spaceId)));
   meta.appendChild(el("span", "place", placeLabel(item)));
-  if (item.agentWork) meta.appendChild(el("span", "wait", AGENT_WORK_LABEL[item.agentWork]));
+  // Why it needs the person: an icon named by the reason's words.
+  const mark = reasonMark(item.because);
+  if (mark) {
+    const reason = el("span", "reason");
+    reason.setAttribute("role", "img");
+    reason.setAttribute("aria-label", mark.label);
+    reason.title = mark.label;
+    reason.dataset.because = String(item.because);
+    reason.appendChild(svg([...mark.paths]));
+    meta.appendChild(reason);
+  }
+  if (item.agentWork && showsAgentWork(item.because))
+    meta.appendChild(el("span", "wait", AGENT_WORK_LABEL[item.agentWork]));
   body.appendChild(meta);
   btn.appendChild(body);
 

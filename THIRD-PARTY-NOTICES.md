@@ -143,7 +143,10 @@ the command bar's glyphs and the Comment, Edit and kind glyphs they share
 icon (`overlay/interaction-modal.ts`, Lucide `maximize-2`), the block picker row
 (`overlay/token-input.ts`, Lucide `mouse-pointer-2`), the web app's glyphs
 (`packages/pwa/src/components/glyphs.ts`, among them Lucide `settings` and
-`search`), and the landing page's rebuilt overlay (`packages/site/src/overlay`).
+`search`), the icons that say why a thread needs its reader, drawn by every
+client (`packages/render/src/interaction-view.ts`: Lucide `at-sign`, `mail`,
+`bot`, `share-2`, `circle-check` and `hourglass`), and the landing page's
+rebuilt overlay (`packages/site/src/overlay`).
 Lucide is under the ISC License, and the Lucide icons derived from Feather are
 also under Feather's MIT License. Lucide's licence file:
 

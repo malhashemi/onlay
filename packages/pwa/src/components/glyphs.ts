@@ -3,6 +3,7 @@
 // posture holds. Path data is the SAME geometry the overlay draws
 // (overlay/kinds.ts), so a kind reads identically at every altitude.
 import type { InteractionKind } from "@onlay/protocol";
+import { reasonMark } from "@onlay/render/interaction-view";
 import { svg } from "../dom";
 
 const KIND_PATHS: Record<InteractionKind, string[]> = {
@@ -97,5 +98,23 @@ export function mark(size = 22): SVGElement {
     }),
   );
   node.appendChild(svg("circle", { cx: "229", cy: "277", r: "36", fill: "#00C4D7" }));
+  return node;
+}
+
+/**
+ * Why a thread needs its reader, as an icon (render's `reasonMark`: `@` for a
+ * mention, an envelope for a new reply, a robot head for an agent's answer, …),
+ * named by the reason's words for a screen reader and on hover; null for none.
+ */
+export function reasonGlyph(because: unknown, size = 14): HTMLElement | null {
+  const mark = reasonMark(because);
+  if (!mark) return null;
+  const node = document.createElement("span");
+  node.className = "reason-icon";
+  node.setAttribute("role", "img");
+  node.setAttribute("aria-label", mark.label);
+  node.title = mark.label;
+  node.dataset.because = String(because);
+  node.appendChild(iconFrom([...mark.paths], size));
   return node;
 }

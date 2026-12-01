@@ -34,6 +34,7 @@ import {
   needsReader,
   pathLabel,
   RESIDUE_RANK,
+  reasonMark,
   residueCopy,
   resolveActor,
   selectedOptionIds,
@@ -571,5 +572,29 @@ describe("why a look kept no screenshot (L-3)", () => {
       null,
     );
     expect(shown[0]?.class).toBe("screenshot-foreign-frame");
+  });
+});
+
+describe("reasonMark", () => {
+  test("each reason has its own icon, named by its words; none for an unknown one", () => {
+    const words = {
+      mentioned: "mentioned you",
+      "thread-reply": "new reply",
+      "agent-answered": "agent answered",
+      shared: "shared with you",
+      verify: "ready to verify",
+      "waiting-on": "waiting on you",
+    } as const;
+    const shapes = new Set<string>();
+    for (const [because, label] of Object.entries(words)) {
+      const mark = reasonMark(because);
+      expect(mark?.label).toBe(label);
+      expect(mark?.paths.length).toBeGreaterThan(0);
+      shapes.add((mark?.paths ?? []).join("|"));
+    }
+    expect(shapes.size).toBe(6);
+    expect(reasonMark("waiting-on-agent")).toBeNull();
+    expect(reasonMark("from-the-future")).toBeNull();
+    expect(reasonMark(undefined)).toBeNull();
   });
 });

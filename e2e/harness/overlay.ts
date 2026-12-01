@@ -9,7 +9,7 @@ export const overlay = (page: Page): Locator => page.locator("[data-onlay-root]"
 /** The launcher orb, connected to the person's spaces. */
 export async function expectConnected(page: Page): Promise<void> {
   await expect(
-    overlay(page).getByRole("button", { name: "Onlay — open your Inbox" }),
+    overlay(page).getByRole("button", { name: /^Onlay, (\d+ needs? you, )?open your Inbox$/ }),
   ).toBeVisible();
   await expect(overlay(page).locator(".orb-status.connected")).toBeAttached();
 }

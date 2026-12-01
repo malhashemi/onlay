@@ -609,12 +609,21 @@ describe("command bar — offline note", () => {
 });
 
 describe("command bar — why a row is there", () => {
-  test("a thread just shared with you says so; an unknown reason adds nothing", async () => {
-    const shared = "d".repeat(36);
+  test("each reason is an icon named by its words; an unknown reason adds nothing", async () => {
+    const reasons = [
+      ["shared", "shared with you"],
+      ["mentioned", "mentioned you"],
+      ["thread-reply", "new reply"],
+      ["agent-answered", "agent answered"],
+      ["verify", "ready to verify"],
+      ["waiting-on", "waiting on you"],
+    ] as const;
     const odd = "f".repeat(36);
     const rig = makeRig([], {
       needsYou: [
-        row({ interactionId: shared, text: "shared one", because: "shared" }),
+        ...reasons.map(([because], i) =>
+          row({ interactionId: String(i).repeat(36), text: `${because} one`, because }),
+        ),
         row({ interactionId: odd, text: "odd one", because: "something-newer" }),
       ],
       waiting: [],
@@ -625,9 +634,17 @@ describe("command bar — why a row is there", () => {
     const metaOf = (text: string) =>
       [...rig.bar.element.querySelectorAll(".q-main")]
         .find((n) => n.querySelector(".q-text")?.textContent === text)
-        ?.querySelector(".q-meta")?.textContent ?? "";
-    expect(metaOf("shared one")).toContain("shared with you");
-    expect(metaOf("odd one")).not.toContain("shared with you");
-    expect(metaOf("odd one")).not.toContain("something-newer");
+        ?.querySelector(".q-meta") ?? null;
+    for (const [because, words] of reasons) {
+      const icon = metaOf(`${because} one`)?.querySelector(".reason-icon");
+      expect(icon?.getAttribute("role")).toBe("img");
+      expect(icon?.getAttribute("aria-label")).toBe(words);
+      expect(icon?.getAttribute("title")).toBe(words);
+      expect(icon?.querySelector("svg path")).not.toBeNull();
+      // The icon replaces the words.
+      expect(metaOf(`${because} one`)?.textContent).not.toContain(words);
+    }
+    expect(metaOf("odd one")?.querySelector(".reason-icon")).toBeNull();
+    expect(metaOf("odd one")?.textContent).not.toContain("something-newer");
   });
 });

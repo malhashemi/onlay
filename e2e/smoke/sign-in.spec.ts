@@ -20,7 +20,7 @@ test("sign in from the popup, see the launcher on a page, sign out", async ({
   await page.goto(article);
   const orb = page
     .locator("[data-onlay-root]")
-    .getByRole("button", { name: "Onlay — open your Inbox" });
+    .getByRole("button", { name: /^Onlay, (\d+ needs? you, )?open your Inbox$/ });
   await expect(orb).toBeVisible();
   await expect(page.locator("[data-onlay-root] .orb-status.connected")).toBeAttached();
 

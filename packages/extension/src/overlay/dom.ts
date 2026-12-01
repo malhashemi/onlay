@@ -385,6 +385,10 @@ textarea.input { min-height: 54px; }
   .react.pop { animation: none; }
 }
 
+/* ── why a thread needs its reader: an icon in the attention colour, named by its words ── */
+.reason-icon { display: inline-flex; align-items: center; flex: none; color: var(--amber); vertical-align: middle; }
+.reason-icon .icon { width: 13px; height: 13px; }
+
 /* ── the arrival card — something new rises from the orb, once ──
    Anchored to the orb wherever it was dragged (placed by JS), the overlay's
    card look: surface, hairline border, the amber edge of attention. It rises a
@@ -403,7 +407,8 @@ textarea.input { min-height: 54px; }
 @keyframes arrival-rise-up { from { opacity: 0; transform: translateY(8px); } }
 .arrival-row { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
 .arrival-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.arrival-title { font-weight: var(--weight-semibold); font-size: var(--text-sm); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.arrival-title { min-width: 0; font-weight: var(--weight-semibold); font-size: var(--text-sm); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrival-line { color: var(--text-dim); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrival-where { color: var(--text-mute); font: 10px/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrival-x {

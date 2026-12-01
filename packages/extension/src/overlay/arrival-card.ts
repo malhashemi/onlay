@@ -10,6 +10,7 @@
 import { arrivalMore, previewFirstLine } from "@onlay/protocol";
 import { avatar, el } from "./dom";
 import type { PersonView } from "./people";
+import { reasonIcon } from "./reason-icon";
 import { onRouted } from "./typing-router";
 
 /** One arrival, as the service worker hands it over. */
@@ -303,7 +304,12 @@ export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {
     const row = el("div", "arrival-row");
     if (item.fromActorId) row.appendChild(avatar(writer, "md"));
     const main = el("div", "arrival-main");
-    main.appendChild(el("div", "arrival-title", item.title));
+    // The sentence headline, with the reason's icon beside it.
+    const head = el("div", "arrival-head");
+    const mark = reasonIcon(item.because);
+    if (mark) head.appendChild(mark);
+    head.appendChild(el("div", "arrival-title", item.title));
+    main.appendChild(head);
     if (firstLine !== "") main.appendChild(el("div", "arrival-line", firstLine));
     if (where.shown !== "") main.appendChild(el("div", "arrival-where", where.shown));
     const x = el("button", "arrival-x", ARRIVAL_COPY.dismissGlyph) as HTMLButtonElement;

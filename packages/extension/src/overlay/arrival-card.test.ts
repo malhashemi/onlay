@@ -48,6 +48,7 @@ const item = (over: Partial<ArrivalItem> = {}): ArrivalItem => ({
   url: "https://acme.example/pricing",
   fromActorId: "p_maya",
   msgId: "m4",
+  because: "thread-reply",
   ...over,
 });
 
@@ -109,6 +110,9 @@ describe("the arrival card", () => {
     const el = r.card.element;
     expect(el.style.display).toBe("flex");
     expect(el.querySelector(".arrival-title")?.textContent).toBe("Maya replied");
+    // The reason's icon beside the headline, named by its words.
+    const icon = el.querySelector(".arrival-head .reason-icon");
+    expect(icon?.getAttribute("aria-label")).toBe("new reply");
     expect(el.querySelector(".arrival-line")?.textContent).toBe("Monthly reads better.");
     expect(el.querySelector(".arrival-where")?.textContent).toBe("acme.example/pricing");
     expect(el.querySelector("b")).toBeNull();

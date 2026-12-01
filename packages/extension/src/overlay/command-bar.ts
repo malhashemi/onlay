@@ -10,7 +10,6 @@
 // rows); Ctrl+Enter opens the full-page view; `a` Anchors an unanchored row.
 import type { AgentWorkStatus, InboxRow, InteractionKind } from "@onlay/protocol";
 import {
-  becauseLabel,
   indexAttention,
   matchesQuery,
   needsReader,
@@ -35,6 +34,7 @@ import {
   isLiveState,
   KINDS,
 } from "./kinds";
+import { reasonIcon } from "./reason-icon";
 import { captureDue } from "./resnap-model";
 import { onRouted } from "./typing-router";
 
@@ -573,8 +573,8 @@ export function createCommandBar(app: App, deps: CommandBarDeps): CommandBar {
     meta.appendChild(el("span", "q-context", placeLabel(r)));
     if (r.agentWork && showsAgentWork(r.because))
       meta.appendChild(el("span", "q-away", AGENT_WORK_LABEL[r.agentWork]));
-    const reason = becauseLabel(r.because);
-    if (reason) meta.appendChild(el("span", "q-away", reason));
+    const reason = reasonIcon(r.because);
+    if (reason) meta.appendChild(reason);
     const snapshot = r.local ? app.byId(r.interactionId) : undefined;
     if (snapshot && changedSince(copiedStore(), app, snapshot))
       meta.appendChild(el("span", "q-away", CHANGED_SINCE_COPIED));

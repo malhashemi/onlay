@@ -48,6 +48,7 @@ import {
   isLiveState,
   KINDS,
 } from "./kinds";
+import { reasonIcon } from "./reason-icon";
 import { clientIdFor, confirmSend } from "./send-ids";
 import { chromeShareDeps, type ShareDeps, shareSection } from "./share";
 import { REPLY_NOT_SENT } from "./thread";
@@ -387,8 +388,8 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     head.append(kindChip, stateChipEl);
     // Why it needs the reader, as the Inbox says it (beside the state chip).
     const because = app.because(s.id);
-    const reason = becauseLabel(because);
-    if (reason) head.appendChild(el("span", "dim because", reason));
+    const reason = reasonIcon(because);
+    if (reason) head.appendChild(reason);
     const work = agentWorkStatus(s.agentWork);
     if (work && showsAgentWork(because))
       head.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));

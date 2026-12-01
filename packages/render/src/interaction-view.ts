@@ -208,6 +208,58 @@ export function becauseLabel(because: unknown): string | null {
 }
 
 /**
+ * Each reason's icon: Lucide geometry (ISC; `at-sign` also Feather's, MIT;
+ * THIRD-PARTY-NOTICES.md), as 24×24 stroke paths every client draws with
+ * `currentColor` through the SVG API. Circles, rects and lines are written as
+ * paths so one shape list serves the overlay, the web app and the site.
+ *   mentioned       at-sign        an `@`, as mail clients mark a mention
+ *   thread-reply    mail           a new reply in a thread you follow
+ *   agent-answered  bot            an agent answered what you asked
+ *   shared          share-2        a thread shared with you
+ *   verify          circle-check   an Edit ready to verify
+ *   waiting-on      hourglass      waiting on you
+ */
+const REASON_PATHS: Readonly<Record<string, readonly string[]>> = {
+  mentioned: ["M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0", "M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"],
+  "thread-reply": [
+    "m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7",
+    "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  ],
+  "agent-answered": [
+    "M12 8V4H8",
+    "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z",
+    "M2 14h2",
+    "M20 14h2",
+    "M15 13v2",
+    "M9 13v2",
+  ],
+  shared: [
+    "M15 5a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    "M3 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    "M15 19a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    "M8.59 13.51 15.42 17.49",
+    "M15.41 6.51 8.59 10.49",
+  ],
+  verify: ["M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0", "m16 9-5.5 5.5L8 12"],
+  "waiting-on": [
+    "M5 22h14",
+    "M5 2h14",
+    "M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22",
+    "M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2",
+  ],
+};
+
+/**
+ * A reason as both clients show it: an icon (its paths) whose accessible name
+ * and tooltip are the reason's words; null where `becauseLabel` is.
+ */
+export function reasonMark(because: unknown): { label: string; paths: readonly string[] } | null {
+  const label = becauseLabel(because);
+  const paths = typeof because === "string" ? REASON_PATHS[because] : undefined;
+  return label !== null && paths !== undefined ? { label, paths } : null;
+}
+
+/**
  * The agent-work label beside a reason: left out when the reason already says
  * an agent answered, so a row never reads "agent answered · answered".
  */

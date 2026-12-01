@@ -74,7 +74,31 @@ captured, redacted copy of its block, as the Edit author's browser computed it
 or why there is no markup (residue classes in words, `src/mcp/words.ts`).
 
 **Attention** is server truth per space, merged at `GET /api/inbox`: needs-you /
-waiting / recent. The extension badge is the sum of each space's needs-you; the
+waiting / recent. **Following**: everyone who took part in a Comment or Edit
+(its starter, anyone mentioned, anyone who wrote in it, a guest a share made a
+participant) follows it, and every new message by someone else (their own
+agent's counts) puts it in their needs-you as `thread-reply` ("new reply"),
+after shared, agent answered and the kind's own reasons (waiting on you, verify,
+mentioned). Their own later message or reaction clears it, and so does seeing
+it: the space keeps a per-person seen mark (`seenUpTo`, a message number) set
+only by that person's by-id read without `?peek=1` from the extension or web
+app, or `POST /interaction/:id/seen {upTo}` while the thread is open on a
+visible tab (never an `agent`-class caller, never broadcast; the clients read
+again with `peek` while hidden). A mention, verify, waiting-on and an agent's
+answer are not cleared by seeing. `POST /interaction/:id/follow {following}`
+(the thread headers' Unfollow / Follow, a participant's own act, never an
+agent's) keeps `unfollowed` on the interaction; writing in it or being
+mentioned there follows again, and a mention reaches them whatever the state.
+Both are journaled (`int-seen`, `int-follow`), told only to their person (the
+by-id read's `following`, their page frames' `notFollowing`, their attention)
+and never wake a `wait`. A new message sends a `notify` frame and web push to
+everyone it reaches (followers, the people it mentions, anyone it newly needs;
+never its writer), worded by `arrivalHeadline` (`@onlay/protocol` `arrival.ts`).
+Both clients show each reason as an icon named by its words
+(`reasonMark`, `@onlay/render` `interaction-view.ts`: `@` mentioned you, an
+envelope new reply, a robot head agent answered, share shared with you, a
+check ready to verify, an hourglass waiting on you). The extension badge is the
+sum of each space's needs-you, and so is the launcher's count; the
 popup is a mini Inbox; the command bar's Inbox mode orders on this page (the
 address of any frame of the tab) → unanchored → elsewhere → recent. A pending or taken item waits on its agent; an
 answered one whose last message is the agent's needs its requester. Every other
@@ -765,6 +789,17 @@ every later request, upgrade and control except a repeated purge is
   host, and Send makes one Edit per document, each sent by its own document.
   A frame's report also carries its kept edits, which the launcher's marker
   and the Kept edits list count and switch.
+- **Arrivals are announced once, by the service worker** (`sw/arrivals.ts`):
+  a space's `notify` frame is shown as the arrival card only on the active tab
+  of the focused window, top frame only, and only when that content script
+  answers that it showed it; otherwise (no focused window, a tab that can't
+  show it, no answer in 1.5 s) one system notification at normal priority,
+  never both. Arrivals within 300 ms are one card ("and N more"). A thread open
+  and showing in that tab is marked seen instead. The card
+  (`overlay/arrival-card.ts`) rises from the launcher in the closed root, never
+  takes focus, speaks once through a polite live region, stays 8 s (paused
+  while pointed at or focused), Escape inside dismisses, trusted events only,
+  not draggable; the content script never reads `chrome.storage.session`.
 - The overlay is a **pure view** of each space's `interactions-state` /
   `variant-state` snapshots, tagged with their space and merged (re-sync on
   mount, reconnect and `access-changed`; no local truth). Badge counts are
@@ -1027,6 +1062,8 @@ The Inbox and MCP `inbox` fan out to 6 spaces at a time, 5 seconds each.
   snapshots, durable sessions, captured markup, captures (blobs chunked
   ≤ 1 MiB per row), push subscriptions, the people cache, per-person access,
   control epochs, revoked credentials and generations, the purge tombstone.
+  Each interaction also keeps, per person, what they last saw (`seenUpTo`) and
+  whether they stopped following it (`unfollowed`), never on the wire.
   Retention runs from a daily alarm: open interactions never expire; resolved
   interactions and variant sets go 30 days after resolution (their D1 shares
   with them), idle durable sessions after 14 days, revocation records after 31.
@@ -1148,3 +1185,8 @@ Deliberate, or accepted risks:
 - A person's total reach can pass 50 spaces, but only by their own joining after
   being shared with, or by an email change to an address that already holds shares.
 - Teams, suspension, data export, email and billing do not exist.
+- Only someone who took part in a thread follows it: there is no Follow for a
+  member who never wrote, was mentioned or started it. An agent never marks a
+  thread seen, so an item it read through MCP still needs its person until they
+  open it. The arrival card shows only in a tab's top frame, and a system
+  notification depends on the OS letting Chrome show one.

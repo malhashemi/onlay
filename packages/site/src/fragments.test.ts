@@ -140,7 +140,10 @@ describe("a fragment before the page's script takes it over", () => {
       asStaticExample(node);
       expect(node.querySelectorAll("button, textarea, input, select, a[href]")).toHaveLength(0);
       for (const n of node.querySelectorAll("[role]")) {
-        expect(["group", "status", "presentation"]).toContain(n.getAttribute("role") as string);
+        // A reason icon is a named picture, not a control.
+        expect(["group", "status", "presentation", "img"]).toContain(
+          n.getAttribute("role") as string,
+        );
       }
       // Only a scrolling code block may take focus: scrolling needs no script.
       for (const n of node.querySelectorAll("[tabindex]")) {

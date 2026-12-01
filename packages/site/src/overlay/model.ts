@@ -70,6 +70,8 @@ export interface Item {
   agentWork?: AgentWork;
   /** It waits on the viewer: the amber chip, the launcher's count. */
   needsYou: boolean;
+  /** Why it needs the viewer (the product's reason tag): its row wears that reason's icon. */
+  because?: string;
   /** A kept Edit's switch for this viewer. */
   keptOn?: boolean;
   /** The order it was kept in: kept edits apply in this order. */
