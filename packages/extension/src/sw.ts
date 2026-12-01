@@ -1007,6 +1007,8 @@ chrome.notifications.onClicked.addListener((id) => {
     >;
     const n = stored[key];
     chrome.notifications.clear(id).catch(() => {});
+    // A click may have woken the worker: the account it restores comes first.
+    await booted;
     // Shown for another account: it opens nothing of theirs now.
     if (!n || n.generation !== accountGen.current()) return;
     if (n.inbox) await chrome.tabs.create({ url: `${origin}/app/` });

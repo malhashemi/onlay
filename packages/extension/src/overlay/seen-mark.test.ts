@@ -22,40 +22,47 @@ function rig(results: boolean[]) {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("the seen mark of an open thread", () => {
-  test("opening counts as seen; a newer message shown marks it once", async () => {
-    const r = rig([true]);
+  test("what an opened thread shows is marked once; a newer message shown marks it again", async () => {
+    const r = rig([true, true]);
     r.t.opened("a");
     r.t.showing({ id: "a", spaceId: "s", shown: 3 });
-    expect(r.sent).toEqual([]);
+    await flush();
+    r.t.showing({ id: "a", spaceId: "s", shown: 3 });
+    expect(r.sent).toEqual(["a@m3"]);
     r.t.showing({ id: "a", spaceId: "s", shown: 4 });
     await flush();
     r.t.showing({ id: "a", spaceId: "s", shown: 4 });
-    expect(r.sent).toEqual(["a@m4"]);
+    expect(r.sent).toEqual(["a@m3", "a@m4"]);
   });
 
-  test("a write that failed is tried again at the next showing", async () => {
+  test("the first showing does not trust the open's read: its mark is sent, and tried again if it failed", async () => {
     const r = rig([false, true]);
+    r.t.opened("a");
     r.t.showing({ id: "a", spaceId: "s", shown: 3 });
-    r.t.showing({ id: "a", spaceId: "s", shown: 4 });
     await flush();
-    r.t.showing({ id: "a", spaceId: "s", shown: 4 });
+    r.t.showing({ id: "a", spaceId: "s", shown: 3 });
     await flush();
-    r.t.showing({ id: "a", spaceId: "s", shown: 4 });
-    expect(r.sent).toEqual(["a@m4", "a@m4"]);
+    r.t.showing({ id: "a", spaceId: "s", shown: 3 });
+    expect(r.sent).toEqual(["a@m3", "a@m3"]);
+  });
+
+  test("a thread with no message yet marks nothing", () => {
+    const r = rig([]);
+    r.t.showing({ id: "a", spaceId: "s", shown: 0 });
+    expect(r.sent).toEqual([]);
   });
 
   test("one on its way is not sent again; another account's completion changes nothing", async () => {
     const r = rig([]);
-    r.t.showing({ id: "a", spaceId: "s", shown: 3 });
     r.t.showing({ id: "a", spaceId: "s", shown: 4 });
     r.t.showing({ id: "a", spaceId: "s", shown: 4 });
     expect(r.sent).toEqual(["a@m4"]);
     r.t.forget();
     r.pending[0]?.(true);
     await flush();
-    // Forgotten: the next showing starts afresh (counted by its own open).
-    r.t.showing({ id: "a", spaceId: "s", shown: 5 });
-    expect(r.sent).toEqual(["a@m4"]);
+    // Forgotten: the completion counted for nothing, so the next showing marks afresh.
+    r.t.showing({ id: "a", spaceId: "s", shown: 4 });
+    expect(r.sent).toEqual(["a@m4", "a@m4"]);
   });
 
   test("the newest shown message, system notes aside", () => {

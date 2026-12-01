@@ -19,7 +19,7 @@ export function newestShown(
 }
 
 export interface SeenTracker {
-  /** The person just opened the thread by id: that read counted it seen up to what it showed. */
+  /** The person just opened the thread: what it shows is marked afresh. */
   opened(id: string): void;
   /** The thread shows on a visible tab up to message number `shown`. */
   showing(t: { id: string; spaceId: string; shown: number }): void;
@@ -42,12 +42,10 @@ export function createSeenTracker(deps: {
       sending.delete(id);
     },
     showing({ id, spaceId, shown }) {
-      const was = acked.get(id);
-      // Opening it read it by id, which counted it seen up to what it showed.
-      if (was === undefined) {
-        acked.set(id, shown);
-        return;
-      }
+      // The open's own read counts it seen too, but that read may have failed:
+      // the first showing sends its mark all the same (one the space already
+      // has changes nothing there).
+      const was = acked.get(id) ?? 0;
       if (shown <= was || shown <= (sending.get(id) ?? 0)) return;
       sending.set(id, shown);
       const at = epoch;

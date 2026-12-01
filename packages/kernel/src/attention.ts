@@ -124,6 +124,11 @@ function agentAnsweredFor(s: InteractionState, actorId: string): boolean {
 export function needsActor(s: InteractionState, actorId: string): AttentionRef["because"] | null {
   if (!isLive(s)) return null;
   if ((s.shareUnseen ?? []).includes(actorId)) return "shared";
+  return owedReason(s, actorId);
+}
+
+/** What the thread's own state asks of this actor, a share they have not opened aside. */
+function owedReason(s: InteractionState, actorId: string): AttentionRef["because"] | null {
   if (agentAnsweredFor(s, actorId)) return "agent-answered";
   switch (s.kind) {
     case "ask":
@@ -167,7 +172,8 @@ const PUBLIC_REASONS = new Set<AttentionRef["because"]>([
 /** True when anyone is needed for a reason others may know of (the waiting bucket). */
 function someoneNeeded(s: InteractionState, participants: Iterable<string>): boolean {
   for (const id of participants) {
-    const because = needsActor(s, id);
+    // Past their unopened share: it would hide what they owe until they open it.
+    const because = owedReason(s, id);
     if (because && PUBLIC_REASONS.has(because)) return true;
   }
   return false;

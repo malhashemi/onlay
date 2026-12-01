@@ -14,6 +14,7 @@ import {
   replayInteractions,
   setChangeState,
   setFollowing,
+  shareSeen,
   shareWith,
   startFollowing,
 } from "./interaction";
@@ -58,6 +59,25 @@ function say(
     T0 + s.thread.length,
   );
   if (!r.added) throw new Error("add");
+  return r.state;
+}
+
+/** A second, newer thread Daniel started that waits on nobody (an authored-only row). */
+function other(): InteractionState {
+  const r = createInteraction(
+    {
+      id: "c2",
+      kind: "comment",
+      url: URL_,
+      expectUrlPrefix: URL_,
+      anchor: { level: "page" },
+      authorId: "daniel",
+      body: { text: "mine" },
+      followFrom: 0,
+    },
+    T0 + 50,
+  );
+  if (!r.ok) throw new Error("create");
   return r.state;
 }
 
@@ -467,6 +487,26 @@ describe("what one person saw or follows is theirs alone", () => {
       1000,
     );
     expect(d3.waiting.map((r) => r.because)).toEqual(d1.waiting.map((r) => r.because));
+  });
+
+  test("a share someone has not opened never hides what they owe from the others", () => {
+    // The guest is mentioned (public), and has not opened the share (private).
+    let s = shareWith(tested(), "guest");
+    s = say(s, "maya", "over to you", { tokens: ["guest"] });
+    s = markSeen(markSeen(s, "daniel"), "sara");
+    expect(needsActor(s, "guest")).toBe("shared");
+    const before = computeAttention([s], "daniel", T0 + 100, 1000);
+    const after = computeAttention([shareSeen(s, "guest")], "daniel", T0 + 100, 1000);
+    expect(before.waiting.map((r) => r.because)).toEqual(["waiting-on"]);
+    // Whether the guest opened it changes nothing in Daniel's lists, order included.
+    expect(
+      computeAttention([s, other()], "daniel", T0 + 100, 1000).waiting.map((r) => r.interaction.id),
+    ).toEqual(
+      computeAttention([shareSeen(s, "guest"), other()], "daniel", T0 + 100, 1000).waiting.map(
+        (r) => r.interaction.id,
+      ),
+    );
+    expect(after.waiting.map((r) => r.because)).toEqual(["waiting-on"]);
   });
 
   test("a deleted person's seen mark and follow choice go", () => {

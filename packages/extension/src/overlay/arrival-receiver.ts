@@ -37,23 +37,28 @@ export async function receiveArrival(
     deps.ready() && deps.generation() === generation && deps.now() < deadline;
   if (!still()) return no;
   const revs = (msg.revs ?? {}) as Record<string, unknown>;
-  // Only arrivals of this account, from a space whose access is as it was when they came.
-  const sent = parseArrivalItems(msg.items);
-  const items = sent.filter((i) => {
+  /** Of a space whose access is as it was when the arrival came. */
+  const sameAccess = (i: ArrivalItem): boolean => {
     const rev = deps.accessRev(i.spaceId);
     return rev !== null && revs[i.spaceId] === rev;
-  });
+  };
+  const sent = parseArrivalItems(msg.items);
+  const items = sent.filter(sameAccess);
   if (items.length === 0) return no;
   const split = splitArrivals(items, deps.shownThread);
   const seenOk = await Promise.all(split.seen.map((i) => deps.markSeen(i)));
-  // A mark that failed: the person is told after all.
-  const announce = [...split.announce, ...split.seen.filter((_, n) => !seenOk[n])];
+  // A mark that failed: the person is told after all. In arrival order, so
+  // the card's newest stays the newest.
+  const failed = new Set(split.seen.filter((_, n) => !seenOk[n]));
+  const wanted = items.filter((i) => split.announce.includes(i) || failed.has(i));
   const threads = typeof msg.threads === "number" ? msg.threads : 0;
   // Every arrival seen: handled, unless more threads arrived than this message
   // carried. Those were shown to no one, so the system notification tells them.
-  if (announce.length === 0)
+  if (wanted.length === 0)
     return { handled: threads <= new Set(sent.map((i) => i.interactionId)).size };
-  if (!still()) return no;
+  // Access is checked again: it may have changed while the marks were written.
+  const announce = wanted.filter(sameAccess);
+  if (announce.length === 0 || !still()) return no;
   const seenThreads = new Set(split.seen.filter((_, n) => seenOk[n]).map((i) => i.interactionId))
     .size;
   const announced = new Set(announce.map((i) => i.interactionId)).size;

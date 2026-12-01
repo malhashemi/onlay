@@ -127,6 +127,30 @@ describe("an arrival on the looked-at tab", () => {
     expect(r.shown[0]?.newest.interactionId).toBe("b");
   });
 
+  test("an older arrival whose seen mark failed does not become the card's newest", async () => {
+    const r = rig({
+      shownThread: (id) => (id === "a" ? [{ msgId: "m2" }] : null),
+      markSeen: async () => false,
+    });
+    expect(await receiveArrival(r.msg(), r.deps)).toEqual({ handled: true });
+    expect(r.shown[0]?.newest.interactionId).toBe("b");
+    expect(r.shown[0]?.more).toBe(1);
+  });
+
+  test("access that changed while seen marks were written: that space's arrival is not shown", async () => {
+    let rev = 2;
+    const r = rig({
+      accessRev: () => rev,
+      shownThread: (id) => (id === "a" ? [{ msgId: "m2" }] : null),
+      markSeen: async () => {
+        rev = 3;
+        return true;
+      },
+    });
+    expect(await receiveArrival(r.msg(), r.deps)).toEqual({ handled: false });
+    expect(r.shown).toEqual([]);
+  });
+
   test("every arrival seen and taken: handled, with no card", async () => {
     const r = rig({ shownThread: () => [{ msgId: "m2" }, { msgId: "m5" }] });
     expect(await receiveArrival(r.msg({ threads: 2 }), r.deps)).toEqual({ handled: true });

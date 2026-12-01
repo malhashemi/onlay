@@ -825,11 +825,12 @@ declare global {
       load: (ref) => {
         const local = app.byId(ref.interactionId) ?? frameOwner(ref.interactionId)?.snap;
         if (local) return Promise.resolve(local);
-        // Read again while the tab is hidden, it is not the person seeing it.
+        // Read again while the tab is hidden, or the modal stepped aside for a
+        // pick, it is not the person seeing it.
         return fetchInteraction(
           ref.spaceId,
           ref.interactionId,
-          document.visibilityState !== "visible",
+          document.visibilityState !== "visible" || modalAside,
         ).then((s) => s ?? null);
       },
       send: sendRouted,
@@ -1201,6 +1202,10 @@ declare global {
       // Inherit again, never "visible": an explicit value would show the modal
       // through a host that is hidden for a capture.
       modal.element.style.visibility = "";
+      // What it shows is seen from now: an off-page thread is read again, as
+      // the person's own read, and a page-local one marks what it shows.
+      modal.remoteTick();
+      markOpenSeen();
     }
 
     /** Abort a pending token-editor block pick (mode change / Escape). */
