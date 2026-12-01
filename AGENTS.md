@@ -85,7 +85,8 @@ only by that person's by-id read without `?peek=1` from the extension or web
 app, or `POST /interaction/:id/seen {upTo}` while the thread is open on a
 visible tab (never an `agent`-class caller, never broadcast; the clients read
 again with `peek` while hidden). A mention, verify, waiting-on and an agent's
-answer are not cleared by seeing. `POST /interaction/:id/follow {following}`
+answer are not cleared by seeing. A thread a person follows stays in their
+waiting list once nobody is needed (as its starter's always did). `POST /interaction/:id/follow {following}`
 (the thread headers' Unfollow / Follow, a participant's own act, never an
 agent's) keeps `unfollowed` on the interaction; writing in it or being
 mentioned there follows again, and a mention reaches them whatever the state.

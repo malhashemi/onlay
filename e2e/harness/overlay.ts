@@ -6,6 +6,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 export const overlay = (page: Page): Locator => page.locator("[data-onlay-root]");
 
+/** The launcher orb. */
+export const orb = (page: Page): Locator => overlay(page).locator("button.orb");
+
+/** The arrival card, rising from the orb. */
+export const arrivalCard = (page: Page): Locator => overlay(page).locator(".arrival-card");
+
 /** The launcher orb, connected to the person's spaces. */
 export async function expectConnected(page: Page): Promise<void> {
   await expect(

@@ -5,7 +5,7 @@
 // createElement (no innerHTML), same grammar as the overlay.
 
 import type { InboxRow, Person, PersonSummary, SpaceSummary } from "@onlay/protocol";
-import { reasonMark, shownUrl, showsAgentWork } from "@onlay/render/interaction-view";
+import { reasonMark, shownUrl } from "@onlay/render/interaction-view";
 import { HOSTED_COPY } from "./hosted-copy";
 import { CAPTURE_GRANT_ORIGINS, captureFidelityModel } from "./options-model";
 import { AGENT_WORK_LABEL, KINDS } from "./overlay/kinds";
@@ -158,8 +158,7 @@ function rowEl(item: LiveRow): HTMLElement {
     reason.appendChild(svg([...mark.paths]));
     meta.appendChild(reason);
   }
-  if (item.agentWork && showsAgentWork(item.because))
-    meta.appendChild(el("span", "wait", AGENT_WORK_LABEL[item.agentWork]));
+  if (item.agentWork) meta.appendChild(el("span", "wait", AGENT_WORK_LABEL[item.agentWork]));
   body.appendChild(meta);
   btn.appendChild(body);
 

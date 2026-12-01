@@ -8,7 +8,6 @@
 // implementation state. The panel is a pure view — it re-renders from the
 // latest snapshot.
 import { previewFirstLine, type RawThreadMsg } from "@onlay/protocol";
-import { showsAgentWork } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
 import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { getPrefs, patchPrefs } from "../prefs";
@@ -568,7 +567,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
     }
     const work = agentWorkStatus(s.agentWork);
     if (workEl) {
-      const show = work !== null && work !== undefined && showsAgentWork(because);
+      const show = work !== null && work !== undefined;
       workEl.textContent = show && work ? `· ${AGENT_WORK_LABEL[work]}` : "";
       workEl.style.display = show ? "" : "none";
     }

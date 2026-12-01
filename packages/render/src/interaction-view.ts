@@ -259,14 +259,6 @@ export function reasonMark(because: unknown): { label: string; paths: readonly s
   return label !== null && paths !== undefined ? { label, paths } : null;
 }
 
-/**
- * The agent-work label beside a reason: left out when the reason already says
- * an agent answered, so a row never reads "agent answered · answered".
- */
-export function showsAgentWork(because: unknown): boolean {
-  return because !== "agent-answered";
-}
-
 export function anchorIsCapturable(anchor: Anchor): boolean {
   return anchor.level === "element" || anchor.level === "selection";
 }

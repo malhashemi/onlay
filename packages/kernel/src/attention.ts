@@ -177,7 +177,10 @@ export function computeAttention(
       if (s.participants.includes(actorId)) {
         if (someoneNeeded(s, s.participants)) {
           waiting.push({ interaction: s, because: "waiting-on" });
-        } else if (s.authorId === actorId) {
+        } else if (s.authorId === actorId || follows(s, actorId)) {
+          // A thread you follow stays in reach once everyone has caught up
+          // (seeing it clears a new reply): a guest who answered it has no
+          // other way back to it.
           authoredOpen.push({ interaction: s, because: "waiting-on" });
         }
       }

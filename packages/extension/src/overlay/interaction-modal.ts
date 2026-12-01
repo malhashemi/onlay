@@ -12,7 +12,7 @@
 // fetched by id — participant-scoped server truth.
 
 import { previewFirstLine } from "@onlay/protocol";
-import { becauseLabel, shownUrl, showsAgentWork } from "@onlay/render/interaction-view";
+import { becauseLabel, shownUrl } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
 import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { HOSTED_COPY } from "../hosted-copy";
@@ -391,8 +391,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     const reason = reasonIcon(because);
     if (reason) head.appendChild(reason);
     const work = agentWorkStatus(s.agentWork);
-    if (work && showsAgentWork(because))
-      head.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
+    if (work) head.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
     const stakes = isAsk(s) ? s.ask.stakes : undefined;
     if (stakes === "careful" || stakes === "dangerous") {
       head.appendChild(el("span", `chip chip-stakes-${stakes}`, stakes));

@@ -260,6 +260,17 @@ describe("attention lists and the journal", () => {
     expect(sets.needsYou.map((r) => r.because)).toEqual(["thread-reply"]);
   });
 
+  test("a followed thread everyone has caught up on stays in each follower's waiting list", () => {
+    let s = say(tested(), "maya", "one more");
+    s = markSeen(markSeen(s, "daniel"), "sara");
+    const sara = computeAttention([s], "sara", T0 + 100, 1000);
+    expect(sara.needsYou).toEqual([]);
+    expect(sara.waiting.map((r) => r.interaction.id)).toEqual(["c1"]);
+    // Stopped following: out of reach, unless it needs them.
+    const off = setFollowing(s, "sara", false).state;
+    expect(computeAttention([off], "sara", T0 + 100, 1000).waiting).toEqual([]);
+  });
+
   test("seen marks and follow state replay from the journal", () => {
     const entries: InteractionJournalEntry[] = [
       {

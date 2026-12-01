@@ -45,7 +45,6 @@ import {
   needsReader,
   selectedOptionIds,
   shownUrl,
-  showsAgentWork,
   snapshotLooks,
   variantLooks,
 } from "@onlay/render/interaction-view";
@@ -411,7 +410,7 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
     chips.append(reasonChip);
     const dot = stakesDot(s.ask?.stakes);
     if (dot) chips.append(dot);
-    if (s.agentWork && showsAgentWork(attention?.get(s.id)?.because)) {
+    if (s.agentWork) {
       const work = el("span", "state-chip agent-work", AGENT_WORK_LABEL[s.agentWork.status]);
       work.setAttribute("data-state", "waiting");
       chips.append(work);
