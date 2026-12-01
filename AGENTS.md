@@ -815,7 +815,10 @@ every later request, upgrade and control except a repeated purge is
   every hand-off (the card message; `chrome.notifications.create`, after its
   click target is written, a refused one leaving no target) and by the tab
   before it paints: nothing of
-  one account, or of access since changed, reaches a page or the tray. The
+  one account, or of access since changed, reaches a page or the tray. A
+  revocation also drops that space's frames still queued in the worker and
+  takes down the notifications the tray shows (all of them: the Inbox keeps
+  what is still the person's). The
   card is shown only on the active tab of the focused window, top frame only;
   its message carries a deadline (1.5 s) after which the tab paints nothing,
   and the worker falls back to one system notification at normal priority

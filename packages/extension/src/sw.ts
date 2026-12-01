@@ -658,8 +658,10 @@ const sockets = createSpaceSockets({
   upgradeRequired: () => void markUpgradeRequired(origin),
   accessRevoked: (spaceId) => {
     log(`space ${spaceId}: access revoked`);
-    // A revocation too: whatever was queued for this space no longer matches it.
+    // A revocation too: whatever was queued for this space no longer matches it,
+    // and what the tray still shows comes down (the Inbox keeps what is theirs).
     void revisions.bump(spaceId);
+    void clearNotifications();
     spaces = spaces.filter((s) => s.id !== spaceId);
     void chrome.storage.local.set({ spaces }).then(() => pruneSpaceState());
     broadcastToTabs({ type: "space-dropped", spaceId });
@@ -714,8 +716,10 @@ async function handleFrame(
       // Announced once: a card on the tab the person is looking at, else a
       // system notification (sw/arrivals.ts), under the account it came for
       // and the space's access as it was when it came.
+      // A frame still queued when the space's access was revoked says nothing.
+      if (!spaces.some((s) => s.id === spaceId)) return;
       const rev = (await accessRevs())[spaceId] ?? 0;
-      if (!current()) return;
+      if (!current() || !spaces.some((s) => s.id === spaceId)) return;
       announcer.push(
         {
           spaceId,
@@ -763,6 +767,8 @@ async function handleFrame(
       // the space's next access revision, which every frame learns at once,
       // so the top frame can tell a child's snapshot taken before it (3-F5).
       const rev = await revisions.bump(spaceId);
+      // What the tray shows may be of a thread that just went: it comes down.
+      void clearNotifications();
       pictures.clear();
       broadcastToTabs({ type: "access-changed", spaceId, rev });
       scheduleInboxRefresh();
