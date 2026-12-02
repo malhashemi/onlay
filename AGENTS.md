@@ -876,9 +876,12 @@ every later request, upgrade and control except a repeated purge is
   no buttons, no face; a problem carries the danger rule on its edge. It is
   placed by the same rule beside the launcher (`placeNotice`), on the card's
   far side while a card is up and never over it: when no place clears the
-  card it waits, said but undrawn, until the card goes, and its time starts
-  then. It is said once through a polite live region, never focused,
-  `pointer-events: none`, gone after 4 s (8 s where asked). A child
+  card it waits, said but undrawn, until the card goes. Its time runs only
+  while it is shown. It is said once through a polite live region, never focused,
+  `pointer-events: none`, gone after 4 s (8 s where asked). Every frame
+  places its own notice again when its window changes size, and the card and
+  the notice follow the launcher whenever it moves (a drag, a reset, a
+  restore, a re-clamp). A child
   frame's notice is said by its tab's top frame (`frameNotice` through
   `sw/frames.ts`: text, time and tone only, from a frame that owns blocks);
   only when that fails is it shown in the frame, in the card's fallback
