@@ -7,6 +7,8 @@
 import { expect, test } from "../harness/fixtures";
 import { composerWindow, expectConnected, overlay, runCommand } from "../harness/overlay";
 
+test.skip(process.env.E2E_SHADOW_MODE === "closed", "reads inside the overlay's root");
+
 test("the Original after a partly applied variant keeps the page's own longhand style", async ({
   article,
   extensionPerson,
