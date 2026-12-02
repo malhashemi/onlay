@@ -169,10 +169,14 @@ export function arrivalSpoken(
   return parts.join(" ");
 }
 
+/** Which way something rises out of the orb: up from one below it, down from one above it, or out sideways. */
+export type Rise = "up" | "down" | "left" | "right";
+
 /**
  * Where the card goes, beside an orb at `orb` in a `vw`×`vh` viewport, for a
  * card `w`×`h`: above the orb when it fits, else below, else to its side;
- * aligned with the orb's nearer edge; always on screen.
+ * aligned with the orb's nearer edge; always on screen. `rise` is the way it
+ * moves into place, out of the orb: up when above it, down when below it.
  */
 export function placeArrival(
   orb: { left: number; top: number; right: number; bottom: number },
@@ -180,15 +184,30 @@ export function placeArrival(
   h: number,
   vw: number,
   vh: number,
-): { left: number; top: number } {
+): { left: number; top: number; rise: Rise } {
   const clampX = (x: number) => Math.min(Math.max(x, EDGE), Math.max(EDGE, vw - w - EDGE));
   const clampY = (y: number) => Math.min(Math.max(y, EDGE), Math.max(EDGE, vh - h - EDGE));
   const rightHalf = (orb.left + orb.right) / 2 > vw / 2;
   const alignedX = clampX(rightHalf ? orb.right - w : orb.left);
-  if (orb.top - GAP - h >= EDGE) return { left: alignedX, top: orb.top - GAP - h };
-  if (orb.bottom + GAP + h <= vh - EDGE) return { left: alignedX, top: orb.bottom + GAP };
+  if (orb.top - GAP - h >= EDGE) return { left: alignedX, top: orb.top - GAP - h, rise: "up" };
+  if (orb.bottom + GAP + h <= vh - EDGE)
+    return { left: alignedX, top: orb.bottom + GAP, rise: "down" };
   const side = rightHalf ? orb.left - GAP - w : orb.right + GAP;
-  return { left: clampX(side), top: clampY((orb.top + orb.bottom) / 2 - h / 2) };
+  return {
+    left: clampX(side),
+    top: clampY((orb.top + orb.bottom) / 2 - h / 2),
+    rise: rightHalf ? "left" : "right",
+  };
+}
+
+/** With no orb on screen: the corner the orb sits in by default, rising up. */
+export function arrivalFallback(
+  w: number,
+  h: number,
+  vw: number,
+  vh: number,
+): { left: number; top: number; rise: Rise } {
+  return { left: Math.max(EDGE, vw - w - 18), top: Math.max(EDGE, vh - h - 74), rise: "up" };
 }
 
 export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {
@@ -260,13 +279,11 @@ export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {
     const h = r.height || 120;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const at = orb
-      ? placeArrival(orb, w, h, vw, vh)
-      : { left: Math.max(EDGE, vw - w - 18), top: Math.max(EDGE, vh - h - 74) };
+    const at = orb ? placeArrival(orb, w, h, vw, vh) : arrivalFallback(w, h, vw, vh);
     card.style.left = `${Math.round(at.left)}px`;
     card.style.top = `${Math.round(at.top)}px`;
     // Rise from the orb: the card's start sits on the orb's side of it.
-    card.classList.toggle("from-below", !orb || at.top < orb.top);
+    card.dataset.rise = at.rise;
   }
 
   card.addEventListener("pointerenter", () => {

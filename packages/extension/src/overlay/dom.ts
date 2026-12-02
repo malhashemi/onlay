@@ -402,9 +402,15 @@ textarea.input { min-height: 54px; }
   pointer-events: auto; overflow: hidden;
   animation: arrival-rise var(--duration) var(--ease-out) both;
 }
-.arrival-card.from-below { animation-name: arrival-rise-up; }
+/* It moves into place out of the orb: down from an orb above it, up from one
+   below it, sideways from one beside it (data-rise, set where it is placed). */
+.arrival-card[data-rise="up"] { animation-name: arrival-rise-up; }
+.arrival-card[data-rise="left"] { animation-name: arrival-rise-left; }
+.arrival-card[data-rise="right"] { animation-name: arrival-rise-right; }
 @keyframes arrival-rise { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes arrival-rise-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes arrival-rise-left { from { opacity: 0; transform: translateX(8px); } }
+@keyframes arrival-rise-right { from { opacity: 0; transform: translateX(-8px); } }
 .arrival-row { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
 .arrival-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .arrival-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -429,7 +435,7 @@ textarea.input { min-height: 54px; }
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
-@media (prefers-reduced-motion: reduce) { .arrival-card, .arrival-card.from-below { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .arrival-card, .arrival-card[data-rise] { animation: none; } }
 
 /* ── the command bar (ADR-0019 §2, Inbox era) ── */
 .bar-backdrop {
