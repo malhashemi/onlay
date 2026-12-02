@@ -236,6 +236,8 @@ export interface LauncherOrbDeps {
   onKeptNote?(): void;
   /** The "for agent" marker was clicked: copy this page's round. */
   onAgentNote?(): void;
+  /** It moved (a drag, a reset, a restore, a re-clamp): what rises out of it follows. */
+  onMoved?(): void;
 }
 
 /** The orb's accessible name, with what needs the person (the copywriter's, verbatim). */
@@ -335,7 +337,10 @@ export function createLauncherOrb(deps: LauncherOrbDeps): LauncherOrb {
     store: deps.store,
     rect: () => btn.getBoundingClientRect(),
     viewport: () => ({ w: window.innerWidth, h: window.innerHeight }),
-    setPos: applyStyle,
+    setPos: (p) => {
+      applyStyle(p);
+      deps.onMoved?.();
+    },
   });
 
   // A drag that crosses the threshold must swallow the click that follows it
@@ -350,6 +355,7 @@ export function createLauncherOrb(deps: LauncherOrbDeps): LauncherOrb {
       btn.style.left = `${p.x}px`;
       btn.style.right = "auto";
       btn.style.bottom = "auto";
+      deps.onMoved?.();
     },
     commit: (p) => position.commit(p),
     onDragChange: (on) => {

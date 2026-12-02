@@ -298,6 +298,8 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
       bar.open("kept");
     },
     onAgentNote: away,
+    // The notice rises out of the launcher: it follows a drag and a reset.
+    onMoved: () => placeToast(),
   });
 
   root.append(

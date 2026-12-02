@@ -1024,6 +1024,11 @@ declare global {
       store: createPrefsPosStore(),
       onKeptNote: () => commandBar.open("kept"),
       onAgentNote: () => void copyRound(app, framePages()),
+      // The card and the notice rise out of it: they follow it wherever it goes.
+      onMoved: () => {
+        arrivalCard.place();
+        notice.place();
+      },
     });
 
     shadow.append(hoverBox, selBox);

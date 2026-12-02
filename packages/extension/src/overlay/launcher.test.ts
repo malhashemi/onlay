@@ -300,6 +300,35 @@ function fire(el: HTMLElement, type: string, x: number, y: number, trusted = tru
 }
 
 describe("launcher orb", () => {
+  test("whenever it moves (a drag, a reset, a restore, a re-clamp) it says so", async () => {
+    let moved = 0;
+    const orb = createLauncherOrb({
+      onOpen: () => {},
+      store: stubStore(),
+      onMoved: () => {
+        moved++;
+      },
+    });
+    document.body.appendChild(orb.element);
+    const btn = orb.element;
+    fire(btn, "pointerdown", 10, 10);
+    fire(btn, "pointermove", 80, 90);
+    const during = moved;
+    expect(during).toBeGreaterThan(0);
+    fire(btn, "pointerup", 80, 90);
+    expect(moved).toBeGreaterThan(during);
+    // A stored place, restored and re-clamped.
+    const beforeRestore = moved;
+    await orb.restore();
+    expect(moved).toBeGreaterThan(beforeRestore);
+    const beforeReclamp = moved;
+    orb.reclamp();
+    expect(moved).toBeGreaterThan(beforeReclamp);
+    const beforeReset = moved;
+    fire(btn, "dblclick", 80, 90);
+    expect(moved).toBeGreaterThan(beforeReset);
+  });
+
   test("a sub-threshold press is a click — the command bar opens once", () => {
     const rig = orbRig();
     const btn = rig.orb.element;
