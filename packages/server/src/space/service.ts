@@ -59,8 +59,11 @@ import {
   fanOut,
   fanOutPersonal,
   fanOutVariantState,
+  type NoticeWords,
   newVoicedMessage,
+  noticeWords,
   type Runtime,
+  reactionWords,
   sendNotices,
 } from "./runtime";
 
@@ -246,16 +249,25 @@ export function systemNote(rt: Runtime, s: InteractionState, text: string): Inte
   return commit(rt, { k: "int-msg", ts: now, id: s.id, msg: r.msg }, r.state);
 }
 
-/** The one post-mutation choke point: per-socket fan-out, waits, notices, push. */
+/**
+ * The one post-mutation choke point: per-socket fan-out, waits, notices, push.
+ * `told` adds notices with no Inbox entry (a reaction to someone's message);
+ * a person whose Inbox entry changed hears that instead.
+ */
 export function afterMutation(
   rt: Runtime,
   prev: InteractionState | undefined,
   next: InteractionState,
+  told?: ReadonlyMap<string, NoticeWords>,
 ): void {
   fanOut(rt, prev, next);
-  const notices = noticesOf(prev, next, rt.clock.now());
-  if (notices.size > 0) sendNotices(rt, prev, next, notices);
-  pushOnMutation(rt, prev, next, notices);
+  const notices = new Map<string, NoticeWords>();
+  for (const [personId, because] of noticesOf(prev, next, rt.clock.now()))
+    notices.set(personId, noticeWords(rt, prev, next, personId, because));
+  for (const [personId, w] of told ?? []) if (!notices.has(personId)) notices.set(personId, w);
+  if (notices.size === 0) return;
+  sendNotices(rt, next, notices);
+  pushOnMutation(rt, next, notices);
 }
 
 /**
@@ -577,8 +589,31 @@ export function reactOp(
     { k: "int-react", ts: now, id, actorId: caller.personId, ...input },
     next,
   );
-  afterMutation(rt, g.s, state);
+  afterMutation(rt, g.s, state, reactionNotice(rt, g.s, state, caller, input));
   return { ok: true, state };
+}
+
+/**
+ * Who hears of a reaction: the reacted message's author (a message their agent
+ * wrote is theirs), when another person turned it from off to on. Never for
+ * one's own, a removal or a repeat, a system note, a deleted message, or an
+ * agent's act. The per-socket visibility filter applies when it is sent.
+ */
+function reactionNotice(
+  rt: Runtime,
+  prev: InteractionState,
+  next: InteractionState,
+  caller: Caller,
+  input: { msgId: string; emoji: string; on: boolean },
+): ReadonlyMap<string, NoticeWords> | undefined {
+  if (!input.on || caller.class === "agent") return undefined;
+  const was = prev.thread.find((m) => m.msgId === input.msgId);
+  const msg = next.thread.find((m) => m.msgId === input.msgId);
+  if (!was || !msg || msg.system || msg.deleted) return undefined;
+  if (msg.authorId === caller.personId) return undefined;
+  const on = (m: typeof msg) => (m.reactions?.[input.emoji] ?? []).includes(caller.personId);
+  if (on(was) || !on(msg)) return undefined;
+  return new Map([[msg.authorId, reactionWords(rt, next, msg, caller.personId, input.emoji)]]);
 }
 
 /* ── following and seen: each person's own, never their agent's ─────── */

@@ -1034,7 +1034,8 @@ function mentioningMessage(
 export interface NoticeWords {
   title: string;
   body: string;
-  because: Because;
+  /** The reader's needs-you reason, or `reaction` (a notice with no Inbox entry). */
+  because: Because | "reaction";
   fromActorId: string;
   msgId?: string;
   agent?: true;
@@ -1088,20 +1089,43 @@ export function noticeWords(
 }
 
 /**
+ * A reaction another person turned on, told to the reacted message's author
+ * (its writer, or the person whose agent wrote it): who and what, and the
+ * message's text. The journal event is the reaction's.
+ */
+export function reactionWords(
+  rt: Runtime,
+  s: InteractionState,
+  msg: InteractionState["thread"][number],
+  reactorId: string,
+  emoji: string,
+): NoticeWords {
+  return {
+    title: arrivalHeadline({
+      because: "reaction",
+      name: personSummary(rt, reactorId).name,
+      kind: s.kind,
+      emoji,
+    }),
+    body: msg.body.text,
+    because: "reaction",
+    fromActorId: reactorId,
+    msgId: msg.msgId,
+    eventId: `reaction#${rt.journal.lastSeq("interaction", s.id)}`,
+  };
+}
+
+/**
  * Each notice (a person whose needs-you entry for this thread just appeared or
- * changed reason) as a `notify` frame on that person's extension sockets that
- * may see the thread.
+ * changed reason, or whose message someone reacted to) as a `notify` frame on
+ * that person's extension sockets that may see the thread.
  */
 export function sendNotices(
   rt: Runtime,
-  prev: InteractionState | undefined,
   s: InteractionState,
-  notices: ReadonlyMap<string, Because>,
+  notices: ReadonlyMap<string, NoticeWords>,
 ): void {
-  for (const [personId, because] of notices) {
-    const w = noticeWords(rt, prev, s, personId, because);
-    sendNotify(rt, s, { ...w, personIds: [personId] });
-  }
+  for (const [personId, w] of notices) sendNotify(rt, s, { ...w, personIds: [personId] });
 }
 
 /** A notify frame to the named people's Full sockets that may see the interaction. */

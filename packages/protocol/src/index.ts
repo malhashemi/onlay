@@ -97,6 +97,7 @@ export {
   arrivalFallbackBody,
   arrivalHeadline,
   arrivalMore,
+  headlineParts,
 } from "./arrival";
 export {
   ACCESS_EPOCH_HEADER,

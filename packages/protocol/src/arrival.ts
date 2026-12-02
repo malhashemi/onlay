@@ -14,11 +14,22 @@ export interface ArrivalWords {
   kind: string;
   /** The thing is the reader's own (their Edit to verify, their agent's answer). */
   own?: boolean;
+  /** A reaction's emoji. */
+  emoji?: string;
 }
 
-/** The headline: `{name} replied`, `{name} mentioned you`, `Your agent answered`, … */
+/** What a reaction's headline keeps whole when it is cut: the name gives way first. */
+const REACTED = " reacted with ";
+
+/**
+ * The headline: `{name} replied`, `{name} mentioned you`, `Your agent
+ * answered`, … A reaction (`reaction`, a notice with no Inbox entry) reads the
+ * same whether the person or their agent wrote the message.
+ */
 export function arrivalHeadline(w: ArrivalWords): string {
   switch (w.because) {
+    case "reaction":
+      return `${w.name}${REACTED}${w.emoji ?? ""}`;
     case "mentioned":
       return `${w.name} mentioned you`;
     case "shared":
@@ -39,8 +50,22 @@ export function arrivalHeadline(w: ArrivalWords): string {
 /** A notification body when the arrival carries no text of its own. */
 export function arrivalFallbackBody(because: string | undefined): string {
   if (because === "verify") return "Open in Onlay to check the real render.";
+  if (because === "reaction") return "Open the thread in Onlay.";
   if (because === "shared") return "Open in Onlay to read the thread.";
   return "Open in Onlay.";
+}
+
+/**
+ * A headline as two pieces for a place that cuts it to fit: `lead` may be cut
+ * with an ellipsis, `keep` never is. A reaction's name gives way so
+ * ` reacted with {emoji}` stays whole; any other headline is one piece.
+ */
+export function headlineParts(
+  title: string,
+  because: string | undefined,
+): { lead: string; keep: string } {
+  const at = because === "reaction" ? title.lastIndexOf(REACTED) : -1;
+  return at > 0 ? { lead: title.slice(0, at), keep: title.slice(at) } : { lead: title, keep: "" };
 }
 
 /** "and 1 more thread in Inbox" / "and {n} more threads in Inbox". */

@@ -1,29 +1,21 @@
-import type { InteractionState, needsActor } from "@onlay/kernel";
+import type { InteractionState } from "@onlay/kernel";
 import { ARRIVAL_BODY_MAX, arrivalFallbackBody, previewFirstLine } from "@onlay/protocol";
 import type { PushSubscriptionRow } from "./push-store";
-import {
-  canSee,
-  type NoticeWords,
-  noticeWords,
-  type Runtime,
-  revokedHere,
-  storedAccess,
-} from "./runtime";
+import { canSee, type NoticeWords, type Runtime, revokedHere, storedAccess } from "./runtime";
 import { pushTopicOf, sendWebPush, type VapidKeys } from "./webpush";
 
 /**
  * Web Push triggering — server-authoritative and the same rule as the
- * extension's `notify` frames: a push goes to exactly the people whose
- * needs-you entry for the thread this mutation made appear or change reason
- * (`noticesOf`), never the writer of a new message. The diff is between the
- * state before and after the one mutation, so it needs no memory that
- * eviction could lose. A subscriber only hears about interactions their
+ * extension's `notify` frames: a push goes to exactly the people this
+ * mutation tells, in the same words (`afterMutation`: those whose needs-you
+ * entry for the thread appeared or changed reason, and the author of a
+ * message someone reacted to), never the writer of a new message. The diff is
+ * between the state before and after the one mutation, so it needs no memory
+ * that eviction could lose. A subscriber only hears about interactions their
  * access shows.
  */
 
 const PUSH_TTL_SECONDS = 24 * 3600;
-
-type Because = NonNullable<ReturnType<typeof needsActor>>;
 
 /** The encrypted payload the web app's service worker shows. */
 interface PushPayload {
@@ -90,10 +82,9 @@ const PUSH_ACCESS_MAX_AGE_MS = 30 * 86_400_000;
 
 export function pushOnMutation(
   rt: Runtime,
-  prev: InteractionState | undefined,
   next: InteractionState,
-  /** The people this mutation tells (`noticesOf`: their needs-you entry appeared or changed), with why. */
-  notices: ReadonlyMap<string, Because>,
+  /** The people this mutation tells, each with their notice's words. */
+  notices: ReadonlyMap<string, NoticeWords>,
 ): void {
   const vapid = vapidKeysOf(rt);
   if (!vapid) return; // push is off in this deployment
@@ -127,9 +118,8 @@ export function pushOnMutation(
     }
     const current = storedAccess(rt, row.personId)?.access ?? null;
     if (current === null || !canSee(current, next.id)) continue;
-    const because = notices.get(row.personId);
-    if (!because) continue;
-    const words = noticeWords(rt, prev, next, row.personId, because);
+    const words = notices.get(row.personId);
+    if (!words) continue;
     const delivery = deliver(rt, vapid, row, next, words);
     rt.deps.waitUntil?.(delivery);
   }
