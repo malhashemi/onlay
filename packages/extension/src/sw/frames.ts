@@ -269,8 +269,14 @@ export function createFrameRelay(ports: FramePorts): FrameRelay {
       if (!c) return { ok: false, error: "sender" };
       const said = frameNoticeOf(m);
       if (!said) return { ok: false, error: "invalid" };
-      toTop(c.tabId, { type: "frame-notice", ...said });
-      return { ok: true };
+      // Only a notice the top frame was really handed counts: otherwise the
+      // frame says it itself.
+      try {
+        await ports.send(c.tabId, { type: "frame-notice", ...said }, { frameId: 0 });
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "undelivered" };
+      }
     },
     // A trusted click in a child chose a block: the top frame takes it on.
     framePicked: async (m, s) => {

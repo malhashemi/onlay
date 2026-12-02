@@ -519,6 +519,14 @@ test("a child frame's notice is said by its own tab's top frame, checked, and no
     ok: false,
     error: "invalid",
   });
+  // The top frame could not be told: the frame hears so, and says it itself.
+  const lost = relay(() => {
+    throw new Error("Could not establish connection");
+  });
+  expect(await lost.r.handle("frameNotice", { text: "hi" }, CHILD)).toEqual({
+    ok: false,
+    error: "undelivered",
+  });
   // A time out of bounds is left to the notice's own.
   await r.handle("frameNotice", { text: "hi", ms: 10 ** 9 }, CHILD);
   expect(sent).toEqual([
