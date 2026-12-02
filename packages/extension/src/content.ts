@@ -987,6 +987,8 @@ declare global {
       anchor: () => (orbMounted ? orb.rect() : null),
       open: (item) => openArrival(item),
       openInbox: () => commandBar.open("inbox"),
+      // A notice that waited for room beside the card shows now.
+      onGone: () => notice.place(),
     });
 
     /** Open an arrival's thread the way the Inbox opens a row (this counts as opening it). */

@@ -136,6 +136,27 @@ describe("the notice", () => {
     expect(r.notice.element.dataset.rise).toBe("down");
   });
 
+  test("with no room clear of the card, it waits for the card to go, then shows for its whole time", () => {
+    (win as Window).happyDOM.setViewport({ width: 330, height: 140 });
+    const orb = at(142, 47);
+    const card = { left: 10, top: 0, right: 330, bottom: 106, width: 320, height: 106 } as DOMRect;
+    const r = rig({ orb, card });
+    r.notice.say("reaction not sent", undefined, "problem");
+    // Said politely at once; not drawn over the card.
+    expect(r.notice.live.textContent).toBe("reaction not sent");
+    expect(r.notice.element.style.visibility).toBe("hidden");
+    r.advance(10_000);
+    expect(r.notice.element.hidden).toBe(false);
+    // The card goes: it shows, for its own 4 seconds from then.
+    r.setCard(null);
+    r.notice.place();
+    expect(r.notice.element.style.visibility).toBe("");
+    r.advance(3999);
+    expect(r.notice.element.hidden).toBe(false);
+    r.advance(1);
+    expect(r.notice.element.hidden).toBe(true);
+  });
+
   test("with no bubble on screen, the card's own corner", () => {
     const r = rig({ orb: null });
     r.notice.say("block HTML copied (12 chars)");

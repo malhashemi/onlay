@@ -80,6 +80,7 @@ describe("the notice's place", () => {
     const orb = at(1280 - 18 - S, 800 - 18 - S);
     const card = { left: 940, top: 560, right: 1260, bottom: 706, width: 320, height: 146 };
     const p = placeNotice(orb, card, 300, 40, 1280, 800);
+    if (!p) throw new Error("no place for the notice");
     const rect = { left: p.left, top: p.top, right: p.left + 300, bottom: p.top + 40 };
     expect(overlaps(rect, card)).toBe(false);
     expect(overlaps(rect, orb)).toBe(false);
@@ -88,6 +89,7 @@ describe("the notice's place", () => {
     const top = at(600, 0);
     const under = { left: 600, top: 56, right: 920, bottom: 202, width: 320, height: 146 };
     const q = placeNotice(top, under, 300, 40, 1280, 800);
+    if (!q) throw new Error("no place for the notice");
     expect(q.top).toBeGreaterThanOrEqual(under.bottom);
     expect(q.rise).toBe("down");
   });
@@ -100,5 +102,99 @@ describe("the notice's place", () => {
     expect(placeNotice(null, null, 300, 40, 1280, 800)).toEqual(
       arrivalFallback(300, 40, 1280, 800),
     );
+  });
+});
+
+describe("small viewports: never over the bubble or the card while there is room", () => {
+  type Box = { left: number; top: number; right: number; bottom: number };
+  /** Is there any spot for a w×h box inside the viewport clear of every box in `avoid`? */
+  const roomFor = (avoid: Box[], w: number, h: number, vw: number, vh: number) => {
+    for (let y = 0; y + h <= vh; y += 2)
+      for (let x = 0; x + w <= vw; x += 2) {
+        const r = { left: x, top: y, right: x + w, bottom: y + h };
+        if (avoid.every((b) => !overlaps(r, b))) return true;
+      }
+    return false;
+  };
+  const boxOf = (p: { left: number; top: number }, w: number, h: number) => ({
+    left: p.left,
+    top: p.top,
+    right: p.left + w,
+    bottom: p.top + h,
+  });
+
+  test("a 320 × 106 card over a centred bubble at 420 × 200, and others: clear of the bubble when room exists", () => {
+    const sizes: Array<[number, number]> = [
+      [420, 200],
+      [420, 280],
+      [360, 220],
+      [700, 140],
+      [340, 400],
+      [500, 160],
+    ];
+    for (const [vw, vh] of sizes) {
+      const spots = [
+        at(vw / 2 - S / 2, vh / 2 - S / 2),
+        at(0, 0),
+        at(vw - S, 0),
+        at(0, vh - S),
+        at(vw - S, vh - S),
+        at(vw / 2 - S / 2, 0),
+        at(0, vh / 2 - S / 2),
+      ];
+      for (const orb of spots) {
+        for (const [w, h] of [
+          [320, 106],
+          [300, 40],
+        ] as Array<[number, number]>) {
+          const p = placeArrival(orb, w, h, vw, vh);
+          const r = boxOf(p, w, h);
+          const where = `${vw}×${vh}, bubble ${orb.left},${orb.top}, ${w}×${h}`;
+          expect(r.left, where).toBeGreaterThanOrEqual(0);
+          expect(r.top, where).toBeGreaterThanOrEqual(0);
+          expect(r.right, where).toBeLessThanOrEqual(vw);
+          expect(r.bottom, where).toBeLessThanOrEqual(vh);
+          if (roomFor([orb], w, h, vw, vh)) expect(overlaps(r, orb), where).toBe(false);
+        }
+      }
+    }
+  });
+
+  test("a notice never covers the card: clear of both, or it waits", () => {
+    // At 420 × 280 a card under a bubble at the top, and a notice.
+    const orb = at(187, 8);
+    const card = placeArrival(orb, 320, 106, 420, 280);
+    const cardBox = boxOf(card, 320, 106);
+    const p = placeNotice(orb, cardBox, 300, 40, 420, 280);
+    expect(p).not.toBeNull();
+    if (p) {
+      expect(overlaps(boxOf(p, 300, 40), cardBox)).toBe(false);
+      expect(overlaps(boxOf(p, 300, 40), orb)).toBe(false);
+    }
+    // No room clear of both (330 × 140, bubble in the middle): it waits for the card to go.
+    const tight = at(142, 47);
+    const tightCard = boxOf(placeArrival(tight, 320, 106, 330, 140), 320, 106);
+    expect(roomFor([tight, tightCard], 300, 40, 330, 140)).toBe(false);
+    expect(placeNotice(tight, tightCard, 300, 40, 330, 140)).toBeNull();
+    // Over a range of viewports, whatever it returns covers neither.
+    for (const [vw, vh] of [
+      [420, 280],
+      [420, 320],
+      [600, 260],
+      [1280, 800],
+    ] as Array<[number, number]>) {
+      for (const o of [
+        at(vw / 2 - S / 2, vh / 2 - S / 2),
+        at(vw - S - 18, vh - S - 18),
+        at(0, 0),
+      ]) {
+        const c = boxOf(placeArrival(o, 320, 106, vw, vh), 320, 106);
+        const n = placeNotice(o, c, 300, 40, vw, vh);
+        if (n) {
+          expect(overlaps(boxOf(n, 300, 40), c), `${vw}×${vh}`).toBe(false);
+          expect(overlaps(boxOf(n, 300, 40), o), `${vw}×${vh}`).toBe(false);
+        } else expect(roomFor([o, c], 300, 40, vw, vh), `${vw}×${vh}`).toBe(false);
+      }
+    }
   });
 });

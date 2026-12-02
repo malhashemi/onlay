@@ -35,7 +35,7 @@ export interface Notice {
   /** The polite live region: mounted once, before anything is said in it. */
   live: HTMLElement;
   say: Toast;
-  /** Place it again (the window changed size, a card came up). */
+  /** Place it again (the window changed size, a card came or went). */
   place(): void;
 }
 
@@ -51,6 +51,8 @@ export function createNotice(deps: NoticeDeps): Notice {
   live.setAttribute("aria-live", "polite");
   live.setAttribute("aria-atomic", "true");
   let timer: unknown = null;
+  /** Said, but waiting for the card to go: its time starts when it shows. */
+  let waiting: number | null = null;
 
   function place(): void {
     if (element.hidden) return;
@@ -63,13 +65,25 @@ export function createNotice(deps: NoticeDeps): Notice {
       window.innerWidth,
       window.innerHeight,
     );
+    if (!at) {
+      // No room clear of the card: it waits, undrawn, until the card is gone.
+      element.style.visibility = "hidden";
+      return;
+    }
     element.style.left = `${Math.round(at.left)}px`;
     element.style.top = `${Math.round(at.top)}px`;
     element.dataset.rise = at.rise;
+    element.style.visibility = "";
+    if (waiting !== null) {
+      const ms = waiting;
+      waiting = null;
+      timer = setTimer(hide, ms);
+    }
   }
 
   function hide(): void {
     timer = null;
+    waiting = null;
     element.hidden = true;
     element.textContent = "";
     live.textContent = "";
@@ -77,6 +91,8 @@ export function createNotice(deps: NoticeDeps): Notice {
 
   const say: Toast = (text, ms = NOTICE_MS, tone) => {
     if (timer !== null) clearTimer(timer);
+    timer = null;
+    waiting = ms;
     const line = text.slice(0, MAX_CHARS);
     element.textContent = line;
     element.classList.toggle("problem", tone === "problem");
@@ -85,10 +101,10 @@ export function createNotice(deps: NoticeDeps): Notice {
     element.style.animation = "none";
     void element.offsetWidth;
     element.style.animation = "";
-    place();
+    // Said at once; drawn (and timed) once it has a place clear of the card.
     live.textContent = "";
     live.textContent = line;
-    timer = setTimer(hide, ms);
+    place();
   };
 
   return { element, live, say, place };

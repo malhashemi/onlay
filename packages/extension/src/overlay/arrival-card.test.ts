@@ -141,6 +141,28 @@ describe("the arrival card", () => {
     expect(el.querySelector(".arrival-keep")).toBeNull();
   });
 
+  test("going, it says so once (a waiting notice may show then)", () => {
+    let gone = 0;
+    const card = createArrivalCard({
+      person: () => ({ id: "p", name: "Maya", initials: "M", tint: "#336699" }) as never,
+      where: () => ({ shown: "", spoken: "" }),
+      anchor: () => null,
+      open: () => {},
+      openInbox: () => {},
+      onGone: () => {
+        gone++;
+      },
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    document.body.append(card.live, card.element);
+    card.dismiss();
+    expect(gone).toBe(0);
+    card.show({ newest: item(), more: 0 });
+    card.dismiss();
+    expect(gone).toBe(1);
+  });
+
   test("leaves after 8 seconds", () => {
     const r = rig();
     r.card.show({ newest: item(), more: 0 });

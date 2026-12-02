@@ -148,6 +148,8 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
       window.innerWidth,
       window.innerHeight,
     );
+    // No card on the landing page: there is always a place.
+    if (!at) return;
     toastEl.style.left = `${Math.round(at.left)}px`;
     toastEl.style.top = `${Math.round(at.top)}px`;
     toastEl.dataset.rise = at.rise;

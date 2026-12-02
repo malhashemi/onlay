@@ -64,6 +64,8 @@ export interface ArrivalCardDeps {
   open(item: ArrivalItem): void;
   /** Open the Inbox (the command bar's Inbox mode). */
   openInbox(): void;
+  /** A card that was up is gone (a notice waiting for room may show now). */
+  onGone?(): void;
   /** Timers (tests drive them). */
   setTimer?(fn: () => void, ms: number): unknown;
   clearTimer?(handle: unknown): void;
@@ -223,6 +225,7 @@ export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {
   }
 
   function dismiss(): void {
+    const wasUp = current !== null;
     stopTimer();
     lineAnim?.cancel();
     lineAnim = null;
@@ -233,6 +236,7 @@ export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {
     card.classList.remove("paused");
     while (card.firstChild) card.removeChild(card.firstChild);
     live.textContent = "";
+    if (wasUp) deps.onGone?.();
   }
 
   function place(): void {
