@@ -112,11 +112,24 @@ again with nothing seen. A
 `arrivalHeadline`, `@onlay/protocol` `arrival.ts`, with an `eventId` naming
 the journal event that caused it) goes out exactly when a person's needs-you entry for the
 thread appears or changes reason (`needsYouReason`, the Inbox's own rule),
-carrying that reason; never to the writer of a new message.
+carrying that reason; never to the writer of a new message. One stated
+exception: a **reaction** to a person's message (one their agent wrote counts
+as theirs) is a notice with no Inbox entry (`because: "reaction"`, "{name}
+reacted with {emoji}", the reacted message's first line, `msgId` that
+message, `fromActorId` the person who reacted, `eventId` the reaction's
+journal event): it adds no needs-you row, moves no count, lights no ring and
+the launcher does not breathe for it. It goes only to the author, only when
+another person turns a reaction from off to on (never for one's own, a
+removal, a repeat, or a system or deleted message), on the sockets and push
+subscriptions that may see the thread now, followed or not; an agent hears
+nothing of reactions. An older extension shows it as an arrival by its title.
+In a tab whose open thread already shows that message it needs no card and
+marks nothing seen.
 Both clients show each reason as an icon named by its words
 (`reasonMark`, `@onlay/render` `interaction-view.ts`: `@` mentioned you, an
 envelope new reply, a robot head agent answered, share shared with you, a
-check ready to verify, an hourglass waiting on you). The extension badge is the
+check ready to verify, an hourglass waiting on you, a smile with a plus a new
+reaction). The extension badge is the
 sum of each space's needs-you, and so is the launcher's count; the
 popup is a mini Inbox; the command bar's Inbox mode orders on this page (the
 address of any frame of the tab) → unanchored → elsewhere → recent. A pending or taken item waits on its agent; an
@@ -295,7 +308,8 @@ packages and skips the rest.
 protocol → (nothing)           @onlay/protocol   zod/mini schemas: interactions, frames, edge + MCP payloads, the caller header, LIMITS, UntrustedText, the fence grammar
 kernel   → protocol            @onlay/kernel     PURE reducers: gate, session, interaction state machines, admission, agent work, kept, attention, codecs
 render   → protocol            @onlay/render     portable renderer + preview engine + interaction view-model + code block + the composer card's placement
-                                                 (floating-card) + the space field (space-select) + people search, shared verbatim by extension and web app;
+                                                 (floating-card) + where the arrival card and the notice rise out of the launcher (arrival-place)
+                                                 + the space field (space-select) + people search, shared verbatim by extension and web app;
                                                  `highlight.ts` (Shiki) only for the extension's service worker and the web app's lazy chunk
 server   → kernel, protocol    @onlay/server     the Worker: src/edge (the host split, sign-in, caller, /api, routing, rate limits, /app, and the site's / and /site/* (the landing page), /install, /privacy, /download), src/directory (D1, the outbox),
                                                  src/space (portable space runtime over Db/Sockets/Clock ports), src/space-do.ts, src/mcp, migrations/
@@ -834,6 +848,25 @@ every later request, upgrade and control except a repeated purge is
   takes focus, speaks once through a polite live region, stays 8 s (paused
   while pointed at or focused), Escape inside dismisses, trusted events only,
   not draggable; the content script never reads `chrome.storage.session`.
+  Where it goes is one rule (`placeArrival`, `@onlay/render` `arrival-place.ts`):
+  above the launcher when it fits, else below (a launcher dragged to the top
+  opens it underneath), else beside, wholly on screen and never over the
+  launcher, moving into place out of it.
+- **One notice for everything else the overlay tells the person**
+  (`overlay/notice.ts`, `toast(text, ms?, "problem"?)`): only what has no
+  other place on screen (an error, a hint for a mode just entered, a slow
+  act's progress or end, a copy to the clipboard). A confirmation whose result
+  shows at once (a block's pin, a thread, a panel, the composer's own sent
+  note, kept edits staying on the page) says nothing. It is the arrival card's
+  look (surface, border, radius, shadow, sans type), one line that may wrap,
+  no buttons, no face; a problem carries the danger rule on its edge. It is
+  placed by the same rule beside the launcher (`placeNotice`), on the card's
+  far side while a card is up, said once through a polite live region, never
+  focused, `pointer-events: none`, gone after 4 s (8 s where asked). A child
+  frame's notice is said by its tab's top frame (`frameNotice` through
+  `sw/frames.ts`: text, time and tone only, from a frame that owns blocks);
+  only when that fails is it shown in the frame, in the card's fallback
+  corner. The landing page rebuilds it in its own code.
 - The overlay is a **pure view** of each space's `interactions-state` /
   `variant-state` snapshots, tagged with their space and merged (re-sync on
   mount, reconnect and `access-changed`; no local truth). Badge counts are
