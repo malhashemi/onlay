@@ -13,6 +13,8 @@ import {
 import {
   type ActorSummary,
   type Anchor,
+  ARRIVAL_STAND_IN,
+  type ArrivalWords,
   type AttentionFrame,
   type AttentionRow,
   arrivalHeadline,
@@ -1032,15 +1034,72 @@ function mentioningMessage(
 
 /** How one notice says itself: the same words for the `notify` frame and web push. */
 export interface NoticeWords {
-  title: string;
+  /** The headline's words; `name` is the acting person's (`fromActorId`), said only to a reader who may know them. */
+  headline: ArrivalWords;
   body: string;
   /** The reader's needs-you reason, or `reaction` (a notice with no Inbox entry). */
   because: Because | "reaction";
   fromActorId: string;
   msgId?: string;
   agent?: true;
-  /** What caused it (its journal event), stable across repeats: the extension announces each once. */
+  /** What caused it, stable across repeats: the extension announces each once. */
   eventId: string;
+}
+
+/** A notice as one reader is told it. */
+export interface Notice {
+  title: string;
+  body: string;
+  because: string;
+  fromActorId?: string;
+  msgId?: string;
+  agent?: true;
+  eventId: string;
+}
+
+/**
+ * Who a reader may see in this space, as the directory shows them: a member
+ * sees the space's current members and the guests who hold a share now
+ * (spec §7); a guest sees only the people of the interactions shared with
+ * them. Everyone sees themself.
+ */
+export function visiblePeople(rt: Runtime, access: CallerAccess, viewerId: string): Set<string> {
+  const ids = new Set<string>();
+  if (access.kind === "member") {
+    for (const p of rt.people.all()) if (p.member || p.guest) ids.add(p.id);
+  } else {
+    for (const s of visibleInteractions(rt, access)) {
+      ids.add(s.authorId);
+      for (const p of s.participants) ids.add(p);
+      for (const p of s.waitingOn) ids.add(p);
+    }
+  }
+  ids.add(viewerId);
+  ids.delete("system");
+  return ids;
+}
+
+/**
+ * A notice as one reader may be told it: the acting person is named, with
+ * their id (the face), only when the reader's own directory here shows them;
+ * otherwise as the stand-in the thread shows, with no id and no agent mark.
+ */
+export function noticeFor(
+  rt: Runtime,
+  w: NoticeWords,
+  access: CallerAccess,
+  viewerId: string,
+): Notice {
+  const known = visiblePeople(rt, access, viewerId).has(w.fromActorId);
+  return {
+    title: arrivalHeadline(known ? w.headline : { ...w.headline, name: ARRIVAL_STAND_IN }),
+    body: w.body,
+    because: w.because,
+    ...(known ? { fromActorId: w.fromActorId } : {}),
+    ...(w.msgId !== undefined ? { msgId: w.msgId } : {}),
+    ...(known && w.agent ? { agent: true as const } : {}),
+    eventId: w.eventId,
+  };
 }
 
 /**
@@ -1071,12 +1130,7 @@ export function noticeWords(
       ? s.authorId === personId
       : fromActorId === personId;
   return {
-    title: arrivalHeadline({
-      because,
-      name: personSummary(rt, fromActorId).name,
-      kind: s.kind,
-      own,
-    }),
+    headline: { because, name: personSummary(rt, fromActorId).name, kind: s.kind, own },
     body: msg ? msg.body.text : rowText(s, false),
     because,
     fromActorId,
@@ -1091,7 +1145,8 @@ export function noticeWords(
 /**
  * A reaction another person turned on, told to the reacted message's author
  * (its writer, or the person whose agent wrote it): who and what, and the
- * message's text. The journal event is the reaction's.
+ * message's text. Its key is the same for the same reactor, message and
+ * emoji, so turning one off and on again is announced once.
  */
 export function reactionWords(
   rt: Runtime,
@@ -1101,71 +1156,69 @@ export function reactionWords(
   emoji: string,
 ): NoticeWords {
   return {
-    title: arrivalHeadline({
+    headline: {
       because: "reaction",
       name: personSummary(rt, reactorId).name,
       kind: s.kind,
       emoji,
-    }),
+    },
     body: msg.body.text,
     because: "reaction",
     fromActorId: reactorId,
     msgId: msg.msgId,
-    eventId: `reaction#${rt.journal.lastSeq("interaction", s.id)}`,
+    // The reactor stands in the key only as a digest: a notice carries no id
+    // its reader may not resolve.
+    eventId: `reaction:${msg.msgId}:${emoji}:${digest(`${s.id}:${reactorId}`)}`,
+  };
+}
+
+/** A short, stable digest (FNV-1a, 32 bits) for a key that must not spell what it is made of. */
+function digest(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+/** A notice as a `notify` frame for the thread it is about. */
+function notifyFrame(s: InteractionState, n: Notice): Notify {
+  return {
+    v: 1,
+    type: "notify",
+    interactionId: s.id,
+    kind: s.kind,
+    // A person reads these as previews: each fenced block as its code, before the cut.
+    title: flattenFences(n.title).slice(0, LIMITS.MAX_TITLE),
+    body: flattenFences(n.body).slice(0, LIMITS.MAX_ANCHOR_LABEL),
+    ...(s.anchor.level !== "unanchored" ? { url: s.url } : {}),
+    ...(s.anchor.level !== "unanchored" && s.hostUrl !== undefined ? { hostUrl: s.hostUrl } : {}),
+    ...(s.ask?.stakes !== undefined ? { stakes: s.ask.stakes } : {}),
+    because: n.because,
+    ...(n.msgId !== undefined ? { msgId: n.msgId } : {}),
+    ...(n.fromActorId !== undefined ? { fromActorId: n.fromActorId } : {}),
+    ...(n.agent ? { agent: true } : {}),
+    eventId: n.eventId.slice(0, LIMITS.MAX_TAG),
   };
 }
 
 /**
  * Each notice (a person whose needs-you entry for this thread just appeared or
  * changed reason, or whose message someone reacted to) as a `notify` frame on
- * that person's extension sockets that may see the thread.
+ * that person's extension sockets that may see the thread, worded for what
+ * each socket's access shows.
  */
 export function sendNotices(
   rt: Runtime,
   s: InteractionState,
   notices: ReadonlyMap<string, NoticeWords>,
 ): void {
-  for (const [personId, w] of notices) sendNotify(rt, s, { ...w, personIds: [personId] });
-}
-
-/** A notify frame to the named people's Full sockets that may see the interaction. */
-export function sendNotify(
-  rt: Runtime,
-  s: InteractionState,
-  input: {
-    title: string;
-    body: string;
-    personIds: Iterable<string>;
-    because?: string;
-    msgId?: string;
-    fromActorId?: string;
-    agent?: true;
-    eventId?: string;
-  },
-): void {
-  const targets = new Set(input.personIds);
-  if (targets.size === 0) return;
-  const frame: Notify = {
-    v: 1,
-    type: "notify",
-    interactionId: s.id,
-    kind: s.kind,
-    // A person reads these as previews: each fenced block as its code, before the cut.
-    title: flattenFences(input.title).slice(0, LIMITS.MAX_TITLE),
-    body: flattenFences(input.body).slice(0, LIMITS.MAX_ANCHOR_LABEL),
-    ...(s.anchor.level !== "unanchored" ? { url: s.url } : {}),
-    ...(s.anchor.level !== "unanchored" && s.hostUrl !== undefined ? { hostUrl: s.hostUrl } : {}),
-    ...(s.ask?.stakes !== undefined ? { stakes: s.ask.stakes } : {}),
-    ...(input.because !== undefined ? { because: input.because } : {}),
-    ...(input.msgId !== undefined ? { msgId: input.msgId } : {}),
-    ...(input.fromActorId !== undefined ? { fromActorId: input.fromActorId } : {}),
-    ...(input.agent ? { agent: true } : {}),
-    ...(input.eventId !== undefined ? { eventId: input.eventId.slice(0, LIMITS.MAX_TAG) } : {}),
-  };
   for (const { socket, a } of liveSockets(rt)) {
-    if (a.caller.class !== "full") continue;
-    if (!targets.has(a.caller.personId) || !canSee(a.caller.access, s.id)) continue;
-    sendFrame(socket, frame);
+    if (a.caller.class !== "full" || !canSee(a.caller.access, s.id)) continue;
+    const w = notices.get(a.caller.personId);
+    if (!w) continue;
+    sendFrame(socket, notifyFrame(s, noticeFor(rt, w, a.caller.access, a.caller.personId)));
   }
 }
 

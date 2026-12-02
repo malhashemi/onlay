@@ -1,7 +1,15 @@
 import type { InteractionState } from "@onlay/kernel";
 import { ARRIVAL_BODY_MAX, arrivalFallbackBody, previewFirstLine } from "@onlay/protocol";
 import type { PushSubscriptionRow } from "./push-store";
-import { canSee, type NoticeWords, type Runtime, revokedHere, storedAccess } from "./runtime";
+import {
+  canSee,
+  type Notice,
+  type NoticeWords,
+  noticeFor,
+  type Runtime,
+  revokedHere,
+  storedAccess,
+} from "./runtime";
 import { pushTopicOf, sendWebPush, type VapidKeys } from "./webpush";
 
 /**
@@ -120,7 +128,7 @@ export function pushOnMutation(
     if (current === null || !canSee(current, next.id)) continue;
     const words = notices.get(row.personId);
     if (!words) continue;
-    const delivery = deliver(rt, vapid, row, next, words);
+    const delivery = deliver(rt, vapid, row, next, noticeFor(rt, words, current, row.personId));
     rt.deps.waitUntil?.(delivery);
   }
 }
@@ -130,7 +138,7 @@ async function deliver(
   vapid: VapidKeys,
   row: PushSubscriptionRow,
   s: InteractionState,
-  words: NoticeWords,
+  words: Notice,
 ): Promise<void> {
   // A notification is a preview: its first line, each fenced block reduced to its code, before the cut.
   const preview = previewFirstLine(words.body);

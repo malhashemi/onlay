@@ -93,6 +93,7 @@ export {
 } from "./api";
 export {
   ARRIVAL_BODY_MAX,
+  ARRIVAL_STAND_IN,
   type ArrivalWords,
   arrivalFallbackBody,
   arrivalHeadline,

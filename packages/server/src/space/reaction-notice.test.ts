@@ -78,7 +78,6 @@ describe("a reaction to your message", () => {
     const bea = h.connect(member(BEA));
     const gus = h.connect(member(GUS));
     await react(h, member(BEA), id, first, "👍");
-    const seq = h.space.runtime.journal.lastSeq("interaction", id);
     expect(framesOf(ada, "notify")).toEqual([
       {
         v: 1,
@@ -91,7 +90,8 @@ describe("a reaction to your message", () => {
         because: "reaction",
         msgId: first,
         fromActorId: BEA,
-        eventId: `reaction#${seq}`,
+        // The same for the same reactor, message and emoji (said once by the extension).
+        eventId: expect.stringMatching(new RegExp(`^reaction:${first}:👍:[0-9a-z]+$`)),
       },
     ]);
     expect(framesOf(bea, "notify")).toEqual([]);
@@ -167,6 +167,73 @@ describe("a reaction to your message", () => {
       expect.objectContaining({ because: "reaction", msgId: gusMsg }),
     ]);
     expect(framesOf(blind, "notify")).toEqual([]);
+  });
+
+  test("a notice names only someone the reader's own directory shows, frame and push alike", async () => {
+    const sent: Array<{ url: string; body: Uint8Array }> = [];
+    const h = makeHarness({
+      allowHttpPush: true,
+      fetch: (async (url: string, init: RequestInit) => {
+        sent.push({ url, body: new Uint8Array(init.body as ArrayBuffer) });
+        return new Response(null, { status: 201 });
+      }) as unknown as typeof fetch,
+    });
+    const id = await thread(h);
+    const ua = makeUaKeys();
+    await h.request(guest(GUS, [id], "interaction"), "POST", "/push/subscribe", {
+      endpoint: "https://fcm.googleapis.com/fcm/send/gus",
+      keys: { p256dh: ua.p256dh, auth: ua.auth },
+    });
+    const gusMsg = (
+      await h.request(guest(GUS, [id], "full"), "POST", `/interaction/${id}/reply`, {
+        body: { text: "from a guest" },
+      })
+    ).body.msgId as string;
+    const gus = h.connect(guest(GUS, [id], "full"));
+    // Bea, a member who never took part: Gus's directory does not show her.
+    const people = await h.request(guest(GUS, [id], "full"), "GET", "/directory");
+    expect(people.status).toBe(200);
+    expect(JSON.stringify(people.body)).toContain(ADA);
+    expect(JSON.stringify(people.body)).not.toContain(BEA);
+    await react(h, member(BEA), id, gusMsg, "👍");
+    const hidden = framesOf(gus, "notify")[0] as Json;
+    expect(hidden).toMatchObject({ because: "reaction", title: "Someone reacted with 👍" });
+    expect(hidden.fromActorId).toBeUndefined();
+    expect(JSON.stringify(hidden)).not.toContain(BEA);
+    await new Promise((r) => setTimeout(r, 30));
+    const pushed = JSON.parse(
+      new TextDecoder().decode(
+        decryptAes128Gcm(ua.uaPrivate, ua.authSecret, Buffer.from(sent[0]?.body ?? [])),
+      ),
+    );
+    expect(pushed.title).toBe("Someone reacted with 👍");
+    expect(JSON.stringify(pushed)).not.toContain("Bea");
+    // Ada, who started the thread, is someone Gus's thread shows: named.
+    await react(h, member(ADA), id, gusMsg, "🎉");
+    expect(framesOf(gus, "notify")[1]).toMatchObject({
+      title: "Ada reacted with 🎉",
+      fromActorId: ADA,
+    });
+  });
+
+  test("turning one reaction off and on again keeps its key, so it is said once", async () => {
+    const h = makeHarness();
+    const id = await thread(h);
+    const first = (await h.request(member(ADA), "GET", `/interaction/${id}`)).body.interaction
+      .thread[0].msgId as string;
+    const ada = h.connect(member(ADA));
+    await react(h, member(BEA), id, first, "👍");
+    await react(h, member(BEA), id, first, "👍", false);
+    await react(h, member(BEA), id, first, "👍");
+    await react(h, member(BEA), id, first, "🎉");
+    const keys = framesOf(ada, "notify").map((f) => f.eventId as string);
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    // Another reactor of the same emoji has a key of their own.
+    await react(h, member(GUS), id, first, "👍");
+    expect(framesOf(ada, "notify")[3]?.eventId).not.toBe(keys[0]);
+    for (const k of keys) expect(k).not.toContain(BEA);
   });
 
   test("web push says the same words and opens the thread", async () => {

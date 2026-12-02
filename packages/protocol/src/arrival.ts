@@ -18,6 +18,12 @@ export interface ArrivalWords {
   emoji?: string;
 }
 
+/**
+ * The name a notice gives a person its reader's directory does not show: the
+ * stand-in every client draws for someone it doesn't know.
+ */
+export const ARRIVAL_STAND_IN = "Someone";
+
 /** What a reaction's headline keeps whole when it is cut: the name gives way first. */
 const REACTED = " reacted with ";
 

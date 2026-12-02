@@ -45,6 +45,7 @@ import {
   storedAccess,
   toSnapshot,
   visibleInteractions,
+  visiblePeople,
 } from "./runtime";
 import {
   admit,
@@ -93,34 +94,13 @@ const NAME = "([^/]{1,64})";
 /* ── reads ────────────────────────────────────────────────────────── */
 
 /**
- * Who the caller may see here: a member sees the space's current members and
- * the guests who hold a share now (spec §7); a guest sees only the people of
- * the interactions shared with them. Everyone sees themself.
- */
-function visiblePeople(rt: Runtime, caller: Caller): Set<string> {
-  const ids = new Set<string>();
-  if (caller.access.kind === "member") {
-    for (const p of rt.people.all()) if (p.member || p.guest) ids.add(p.id);
-  } else {
-    for (const s of visibleInteractions(rt, caller.access)) {
-      ids.add(s.authorId);
-      for (const p of s.participants) ids.add(p);
-      for (const p of s.waitingOn) ids.add(p);
-    }
-  }
-  ids.add(caller.personId);
-  ids.delete("system");
-  return ids;
-}
-
-/**
  * The people the caller may see (`visiblePeople`). A member also gets each
  * fellow member's alias (the local part of their email), to find them by;
  * a guest never gets one.
  */
 function directory(rt: Runtime, caller: Caller): PersonSummary[] {
   const member = caller.access.kind === "member";
-  return [...visiblePeople(rt, caller)]
+  return [...visiblePeople(rt, caller.access, caller.personId)]
     .flatMap((id) => {
       const cached = rt.people.get(id);
       if (cached === undefined) return [];
@@ -146,7 +126,8 @@ async function getPicture(
   key: string,
 ) {
   const port = rt.deps.pictures;
-  if (port === undefined || !visiblePeople(rt, caller).has(personId)) return notFound();
+  if (port === undefined || !visiblePeople(rt, caller.access, caller.personId).has(personId))
+    return notFound();
   const shown = parsePictureUrl(rt.people.get(personId)?.avatarUrl);
   if (shown?.kind !== "space" || shown.personId !== personId || shown.key !== key) {
     return notFound();
