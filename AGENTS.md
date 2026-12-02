@@ -116,15 +116,25 @@ carrying that reason; never to the writer of a new message. One stated
 exception: a **reaction** to a person's message (one their agent wrote counts
 as theirs) is a notice with no Inbox entry (`because: "reaction"`, "{name}
 reacted with {emoji}", the reacted message's first line, `msgId` that
-message, `fromActorId` the person who reacted, `eventId` the reaction's
-journal event): it adds no needs-you row, moves no count, lights no ring and
+message, `fromActorId` the person who reacted, `eventId` the same for the
+same reactor, message and emoji, the reactor only as a digest, so turning one
+off and on again is said once by the extension; web push, which keeps no
+such memory, sends it again): it adds no needs-you row, moves no count, lights no ring and
 the launcher does not breathe for it. It goes only to the author, only when
 another person turns a reaction from off to on (never for one's own, a
 removal, a repeat, or a system or deleted message), on the sockets and push
 subscriptions that may see the thread now, followed or not; an agent hears
 nothing of reactions. An older extension shows it as an arrival by its title.
 In a tab whose open thread already shows that message it needs no card and
-marks nothing seen.
+marks nothing seen. Every notice is worded for its reader (`noticeFor`): it
+names the person who acted, and carries their id (so a face), only when the
+reader's own directory in that space shows them (`visiblePeople`, the
+directory route's rule: a member sees members and current share holders, a
+guest the people of their shared threads); otherwise it says "Someone"
+(`ARRIVAL_STAND_IN`, the stand-in the thread draws) with no id. Web push
+is checked again right before its POST (`pushStillDue`: the same
+subscription, its credential still counting, its person still seeing the
+thread), after the message is encrypted and signed.
 Both clients show each reason as an icon named by its words
 (`reasonMark`, `@onlay/render` `interaction-view.ts`: `@` mentioned you, an
 envelope new reply, a robot head agent answered, share shared with you, a
@@ -840,7 +850,9 @@ every later request, upgrade and control except a repeated purge is
   on a mounted, visible overlay, or every arrival was seen: one whose open,
   visible thread already shows that message is marked seen through it, and
   announced after all if the mark fails. Arrivals within 300 ms are one card
-  (the newest of each thread, at most 50, and how many). An arrival's key is
+  (the newest of each thread, at most 50, and how many; within a thread an
+  ordinary arrival stands for it, a reaction only when nothing else came for
+  it, on the card and in the notification alike). An arrival's key is
   its thread and `eventId`, and is recorded as announced only once a card or
   a notification was; a notification for several threads opens the Inbox.
   Sign-out and a new sign-in clear outstanding notifications. The card
@@ -850,8 +862,10 @@ every later request, upgrade and control except a repeated purge is
   not draggable; the content script never reads `chrome.storage.session`.
   Where it goes is one rule (`placeArrival`, `@onlay/render` `arrival-place.ts`):
   above the launcher when it fits, else below (a launcher dragged to the top
-  opens it underneath), else beside, wholly on screen and never over the
-  launcher, moving into place out of it.
+  opens it underneath), else beside (a side only when it has room), wholly
+  on screen and moving into place out of it; on a small viewport the same
+  sides with no gaps, and it covers the launcher only when no spot clear of
+  it exists.
 - **One notice for everything else the overlay tells the person**
   (`overlay/notice.ts`, `toast(text, ms?, "problem"?)`): only what has no
   other place on screen (an error, a hint for a mode just entered, a slow
@@ -861,8 +875,10 @@ every later request, upgrade and control except a repeated purge is
   look (surface, border, radius, shadow, sans type), one line that may wrap,
   no buttons, no face; a problem carries the danger rule on its edge. It is
   placed by the same rule beside the launcher (`placeNotice`), on the card's
-  far side while a card is up, said once through a polite live region, never
-  focused, `pointer-events: none`, gone after 4 s (8 s where asked). A child
+  far side while a card is up and never over it: when no place clears the
+  card it waits, said but undrawn, until the card goes, and its time starts
+  then. It is said once through a polite live region, never focused,
+  `pointer-events: none`, gone after 4 s (8 s where asked). A child
   frame's notice is said by its tab's top frame (`frameNotice` through
   `sw/frames.ts`: text, time and tone only, from a frame that owns blocks);
   only when that fails is it shown in the frame, in the card's fallback
