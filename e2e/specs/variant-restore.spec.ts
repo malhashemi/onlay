@@ -180,7 +180,8 @@ test("a variant on a block that keeps re-rendering can be picked (audit, round 3
     .toBe("rgb(200, 0, 0)");
   await page.waitForTimeout(300); // several re-renders while the preview holds
   await panel.getByRole("button", { name: "Pick active" }).click();
-  await expect(overlay(page).getByText("variant pick ✓")).toBeVisible();
+  // The pick lands: the panel itself says so.
+  await expect(panel).toContainText("— picked");
 });
 
 test("restore leaves the page's own style writes made during a preview (a: display none)", async ({
