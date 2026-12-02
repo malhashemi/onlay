@@ -218,6 +218,8 @@ export async function sendWebPush(
     now: number;
     fetch?: Fetcher;
     timeoutMs?: number;
+    /** Checked once the message is encrypted and signed, right before the POST: false sends nothing (status 0). */
+    stillDue?: () => boolean;
   },
 ): Promise<number> {
   const body = await encryptAes128Gcm(
@@ -226,6 +228,13 @@ export async function sendWebPush(
     payload,
   );
   const send = opts.fetch ?? ((input, init) => fetch(input, init));
+  const authorization = await vapidAuthorization(
+    target.endpoint,
+    opts.subject,
+    opts.vapid,
+    opts.now,
+  );
+  if (opts.stillDue && !opts.stillDue()) return 0;
   const res = await send(target.endpoint, {
     method: "POST",
     // Never follow redirects: a 307/308 would replay the signed POST against
@@ -238,7 +247,7 @@ export async function sendWebPush(
       Topic: opts.topic,
       "Content-Type": "application/octet-stream",
       "Content-Encoding": "aes128gcm",
-      Authorization: await vapidAuthorization(target.endpoint, opts.subject, opts.vapid, opts.now),
+      Authorization: authorization,
     },
     body,
   });

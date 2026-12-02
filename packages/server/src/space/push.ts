@@ -133,6 +133,23 @@ export function pushOnMutation(
   }
 }
 
+/**
+ * Still to be posted, right before the POST: the subscription is the one it
+ * was queued from, its credential still counts, and its person still sees
+ * the thread.
+ */
+export function pushStillDue(
+  rt: Runtime,
+  row: PushSubscriptionRow,
+  interactionId: string,
+): boolean {
+  const stored = rt.pushStore.listAll().find((r) => r.credentialId === row.credentialId);
+  if (stored?.subscription.endpoint !== row.subscription.endpoint) return false;
+  if (revokedHere(rt, row.personId, row.credentialId, row.credentialGeneration)) return false;
+  const access = storedAccess(rt, row.personId)?.access ?? null;
+  return access !== null && canSee(access, interactionId);
+}
+
 async function deliver(
   rt: Runtime,
   vapid: VapidKeys,
@@ -165,8 +182,13 @@ async function deliver(
         ttlSeconds: PUSH_TTL_SECONDS,
         now: rt.clock.now(),
         ...(rt.deps.fetch ? { fetch: rt.deps.fetch } : {}),
+        stillDue: () => pushStillDue(rt, row, s.id),
       },
     );
+    if (status === 0) {
+      rt.log("push-withdrawn", { credentialId: row.credentialId, interactionId: s.id });
+      return;
+    }
     if (status === 404 || status === 410) {
       // The push service says this subscription is gone — drop it, but only
       // while the stored row still carries the endpoint that failed.
