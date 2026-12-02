@@ -46,7 +46,10 @@ export async function receiveArrival(
   const items = sent.filter(sameAccess);
   if (items.length === 0) return no;
   const split = splitArrivals(items, deps.shownThread);
-  const seenOk = await Promise.all(split.seen.map((i) => deps.markSeen(i)));
+  // A reaction the open thread shows is seen as it appears there: nothing to mark.
+  const seenOk = await Promise.all(
+    split.seen.map((i) => (i.because === "reaction" ? true : deps.markSeen(i))),
+  );
   // A mark that failed: the person is told after all. In arrival order, so
   // the card's newest stays the newest.
   const failed = new Set(split.seen.filter((_, n) => !seenOk[n]));
@@ -64,5 +67,15 @@ export async function receiveArrival(
   const announced = new Set(announce.map((i) => i.interactionId)).size;
   const newest = announce.at(-1);
   if (!newest) return no;
-  return { handled: deps.show({ newest, more: Math.max(announced, threads - seenThreads) - 1 }) };
+  // Reactions alone ask nothing of the person, unless more came than this carried.
+  const quiet =
+    announce.every((i) => i.because === "reaction") &&
+    threads <= new Set(sent.map((i) => i.interactionId)).size;
+  return {
+    handled: deps.show({
+      newest,
+      more: Math.max(announced, threads - seenThreads) - 1,
+      ...(quiet ? { quiet: true as const } : {}),
+    }),
+  };
 }

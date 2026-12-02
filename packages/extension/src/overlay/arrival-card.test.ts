@@ -6,6 +6,7 @@ import { Window } from "happy-dom";
 import {
   ARRIVAL_MS,
   type ArrivalItem,
+  arrivalBreathes,
   arrivalSpoken,
   arrivalWhere,
   createArrivalCard,
@@ -122,6 +123,24 @@ describe("the arrival card", () => {
     );
   });
 
+  test("a reaction: its icon, and a name cut before ` reacted with {emoji}` ever is", () => {
+    const r = rig();
+    r.card.show({
+      newest: item({ because: "reaction", title: "Bea reacted with 👍", fromActorId: "p_bea" }),
+      more: 0,
+    });
+    const el = r.card.element;
+    expect(el.querySelector(".arrival-head .reason-icon")?.getAttribute("aria-label")).toBe(
+      "new reaction",
+    );
+    expect(el.querySelector(".arrival-title")?.textContent).toBe("Bea reacted with 👍");
+    expect(el.querySelector(".arrival-title .arrival-name")?.textContent).toBe("Bea");
+    expect(el.querySelector(".arrival-title .arrival-keep")?.textContent).toBe(" reacted with 👍");
+    // Any other headline is one piece.
+    r.card.show({ newest: item(), more: 0 });
+    expect(el.querySelector(".arrival-keep")).toBeNull();
+  });
+
   test("leaves after 8 seconds", () => {
     const r = rig();
     r.card.show({ newest: item(), more: 0 });
@@ -229,5 +248,14 @@ describe("where it goes and what it says", () => {
       "Onlay: Maya replied. on this page. And 3 more threads in Inbox.",
     );
     expect(parseArrivalItems([{ spaceId: "s" }, item(), "x"]).map((i) => i.msgId)).toEqual(["m4"]);
+  });
+});
+
+describe("the bubble's breath", () => {
+  test("an arrival that needs the person breathes; a batch of reactions alone, which needs nothing, does not", () => {
+    expect(arrivalBreathes({ newest: item(), more: 0 })).toBe(true);
+    expect(arrivalBreathes({ newest: item({ because: "reaction" }), more: 0, quiet: true })).toBe(
+      false,
+    );
   });
 });

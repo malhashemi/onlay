@@ -36,7 +36,12 @@ import {
   LAST_SPACE_KEY,
   type InteractionSnap as Snapshot,
 } from "./overlay/app";
-import { type ArrivalItem, arrivalWhere, createArrivalCard } from "./overlay/arrival-card";
+import {
+  type ArrivalItem,
+  arrivalBreathes,
+  arrivalWhere,
+  createArrivalCard,
+} from "./overlay/arrival-card";
 import { receiveArrival } from "./overlay/arrival-receiver";
 import { createBatchTray } from "./overlay/batch";
 import { captureQueueBusy, captureSnapshot, registerPreviewGuard } from "./overlay/capture";
@@ -2406,7 +2411,7 @@ declare global {
           const up = arrivalCard.isShown() && arrivalCard.element.isConnected;
           // A notice already up moves to the card's far side.
           notice.place();
-          if (up) orb.ping();
+          if (up && arrivalBreathes(batch)) orb.ping();
           return up;
         },
         now: () => Date.now(),

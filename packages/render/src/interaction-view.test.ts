@@ -584,6 +584,8 @@ describe("reasonMark", () => {
       shared: "shared with you",
       verify: "ready to verify",
       "waiting-on": "waiting on you",
+      // A notice only, never an Inbox row: Lucide's smile-plus.
+      reaction: "new reaction",
     } as const;
     const shapes = new Set<string>();
     for (const [because, label] of Object.entries(words)) {
@@ -592,7 +594,7 @@ describe("reasonMark", () => {
       expect(mark?.paths.length).toBeGreaterThan(0);
       shapes.add((mark?.paths ?? []).join("|"));
     }
-    expect(shapes.size).toBe(6);
+    expect(shapes.size).toBe(7);
     expect(reasonMark("waiting-on-agent")).toBeNull();
     expect(reasonMark("from-the-future")).toBeNull();
     expect(reasonMark(undefined)).toBeNull();

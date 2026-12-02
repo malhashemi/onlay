@@ -226,6 +226,27 @@ describe("the system notification", () => {
     });
   });
 
+  test("a reaction says who and what; a message with no text to quote opens the thread", () => {
+    const quoted = notificationFor(
+      [
+        arrival(1, {
+          because: "reaction",
+          title: "Bea reacted with 👍",
+          body: "Monthly reads better.\nmore",
+        }),
+      ],
+      where,
+    );
+    expect(quoted?.title).toBe("Bea reacted with 👍");
+    expect(quoted?.message).toBe("Monthly reads better.");
+    const bare = notificationFor(
+      [arrival(1, { because: "reaction", title: "Bea reacted with 👍", body: "" })],
+      where,
+    );
+    expect(bare?.message).toBe("Open the thread in Onlay.");
+    expect(bare?.target).toMatchObject({ interactionId: arrival(1).interactionId });
+  });
+
   test("several threads open the Inbox", () => {
     const n = notificationFor([arrival(1), arrival(2)], where);
     expect(n?.id).toBe(GROUPED_NOTIFICATION_ID);

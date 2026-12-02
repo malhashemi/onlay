@@ -7,7 +7,7 @@
 // focus, is announced politely once, and Escape inside it dismisses it. Every
 // action needs a trusted event; it is not draggable. Text from other people
 // and from pages only ever goes into text nodes.
-import { arrivalMore, previewFirstLine } from "@onlay/protocol";
+import { arrivalMore, headlineParts, previewFirstLine } from "@onlay/protocol";
 import { arrivalFallback, placeArrival } from "@onlay/render/arrival-place";
 import { avatar, el } from "./dom";
 import type { PersonView } from "./people";
@@ -35,6 +35,13 @@ export interface ArrivalItem {
 export interface ArrivalBatch {
   newest: ArrivalItem;
   more: number;
+  /** Nothing in it needs the person (reactions alone): the bubble does not breathe. */
+  quiet?: true;
+}
+
+/** The bubble breathes once for a card that brings something needing the person. */
+export function arrivalBreathes(batch: ArrivalBatch): boolean {
+  return batch.quiet !== true;
 }
 
 /** How long the card stays, unless the pointer or focus holds it. */
@@ -282,7 +289,13 @@ export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {
     const head = el("div", "arrival-head");
     const mark = reasonIcon(item.because);
     if (mark) head.appendChild(mark);
-    head.appendChild(el("div", "arrival-title", item.title));
+    // Cut to fit, a reaction's name gives way before ` reacted with {emoji}` does.
+    const title = el("div", "arrival-title");
+    const parts = headlineParts(item.title, item.because);
+    if (parts.keep === "") title.textContent = item.title;
+    else
+      title.append(el("span", "arrival-name", parts.lead), el("span", "arrival-keep", parts.keep));
+    head.appendChild(title);
     main.appendChild(head);
     if (firstLine !== "") main.appendChild(el("div", "arrival-line", firstLine));
     if (where.shown !== "") main.appendChild(el("div", "arrival-where", where.shown));

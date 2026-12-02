@@ -402,6 +402,9 @@ textarea.input { min-height: 54px; }
 .arrival-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .arrival-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .arrival-title { min-width: 0; font-weight: var(--weight-semibold); font-size: var(--text-sm); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival-title:has(.arrival-keep) { display: flex; min-width: 0; }
+.arrival-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival-keep { flex: none; white-space: pre; }
 .arrival-line { color: var(--text-dim); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrival-where { color: var(--text-mute); font: 10px/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrival-x {
