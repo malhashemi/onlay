@@ -90,6 +90,48 @@ function rig(
   };
 }
 
+describe("a reaction and a reply in one thread", () => {
+  const reply = arrival(1, { msgId: "m5", eventId: "thread-reply#9", because: "thread-reply" });
+  const reaction = arrival(1, {
+    msgId: "m2",
+    eventId: "reaction:m2:👍:abc",
+    because: "reaction",
+    title: "Bea reacted with 👍",
+  });
+
+  test("the reply stands for its thread whichever came last; a reaction alone stands for its own", async () => {
+    const r = rig();
+    r.a.push(reply, 1);
+    r.a.push(reaction, 1);
+    r.a.push(arrival(2, { because: "reaction", eventId: "reaction:m1:🎉:def" }), 1);
+    await r.tick();
+    const sent = r.asked[0]?.payload;
+    expect(sent?.items.map((i) => [i.interactionId, i.because])).toEqual([
+      [arrival(1).interactionId, "thread-reply"],
+      [arrival(2).interactionId, "reaction"],
+    ]);
+    // "and N more" counts threads: two.
+    expect(sent?.threads).toBe(2);
+    // Every arrival the card stood for is recorded, the reply's key among them.
+    expect(r.store.keys.map((k) => k.split("/").at(-1))).toEqual([
+      "thread-reply#9",
+      "reaction:m2:👍:abc",
+      "reaction:m1:🎉:def",
+    ]);
+  });
+
+  test("not handled by the tab: nothing is recorded, and the notification says the reply", async () => {
+    const r = rig({ answer: { handled: false }, notifies: false });
+    r.a.push(reply, 1);
+    r.a.push(reaction, 1);
+    await r.tick();
+    expect(r.store.keys).toEqual([]);
+    const n = notificationFor([reply, reaction], { multiSpace: false, spaceName: () => "Acme" });
+    expect(n?.title).toBe("Maya replied");
+    expect(n?.message).toBe("message 1");
+  });
+});
+
 describe("arrivals", () => {
   test("the looked-at tab shows it, under the account it belongs to, and nothing else is told", async () => {
     const r = rig();

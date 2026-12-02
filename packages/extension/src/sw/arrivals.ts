@@ -94,11 +94,18 @@ export interface Announcer {
   idle(): Promise<void>;
 }
 
-/** The newest arrival of each thread, newest threads last (what a card needs). */
+/**
+ * The arrival that stands for each thread, newest threads last (what a card
+ * and a notification need): the thread's newest ordinary arrival, or its
+ * newest reaction when nothing else came for it. A reaction never hides a
+ * new message of its thread.
+ */
 export function newestPerThread(items: readonly Arrival[]): Arrival[] {
   const byThread = new Map<string, Arrival>();
   for (const a of items) {
     const key = `${a.spaceId}/${a.interactionId}`;
+    const had = byThread.get(key);
+    if (had && had.because !== "reaction" && a.because === "reaction") continue;
     byThread.delete(key);
     byThread.set(key, a);
   }
@@ -209,7 +216,7 @@ export function notificationFor(
   stakes?: "routine" | "careful" | "dangerous";
   target: NotificationTarget;
 } | null {
-  const newest = items.at(-1);
+  const newest = newestPerThread(items).at(-1);
   if (!newest) return null;
   const n = threadCount(items);
   const firstLine = previewFirstLine(newest.body).trim();
