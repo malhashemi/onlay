@@ -28,6 +28,7 @@ export interface NoticeDeps {
   card(): DOMRect | null;
   setTimer?(fn: () => void, ms: number): unknown;
   clearTimer?(handle: unknown): void;
+  now?(): number;
 }
 
 export interface Notice {
@@ -50,9 +51,11 @@ export function createNotice(deps: NoticeDeps): Notice {
   live.setAttribute("role", "status");
   live.setAttribute("aria-live", "polite");
   live.setAttribute("aria-atomic", "true");
+  const now = deps.now ?? (() => Date.now());
+  /** Its time runs only while it is shown: what is left, and since when it ran. */
   let timer: unknown = null;
-  /** Said, but waiting for the card to go: its time starts when it shows. */
-  let waiting: number | null = null;
+  let left = 0;
+  let since = 0;
 
   function place(): void {
     if (element.hidden) return;
@@ -66,24 +69,28 @@ export function createNotice(deps: NoticeDeps): Notice {
       window.innerHeight,
     );
     if (!at) {
-      // No room clear of the card: it waits, undrawn, until the card is gone.
+      // No room clear of the card: it waits, undrawn and with its time
+      // paused, until the card is gone.
       element.style.visibility = "hidden";
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+        left = Math.max(0, left - (now() - since));
+      }
       return;
     }
     element.style.left = `${Math.round(at.left)}px`;
     element.style.top = `${Math.round(at.top)}px`;
     element.dataset.rise = at.rise;
     element.style.visibility = "";
-    if (waiting !== null) {
-      const ms = waiting;
-      waiting = null;
-      timer = setTimer(hide, ms);
+    if (timer === null) {
+      since = now();
+      timer = setTimer(hide, left);
     }
   }
 
   function hide(): void {
     timer = null;
-    waiting = null;
     element.hidden = true;
     element.textContent = "";
     live.textContent = "";
@@ -92,7 +99,7 @@ export function createNotice(deps: NoticeDeps): Notice {
   const say: Toast = (text, ms = NOTICE_MS, tone) => {
     if (timer !== null) clearTimer(timer);
     timer = null;
-    waiting = ms;
+    left = ms;
     const line = text.slice(0, MAX_CHARS);
     element.textContent = line;
     element.classList.toggle("problem", tone === "problem");
@@ -106,6 +113,9 @@ export function createNotice(deps: NoticeDeps): Notice {
     live.textContent = line;
     place();
   };
+
+  // Every frame places its own again when its window changes size.
+  window.addEventListener("resize", () => place(), { passive: true });
 
   return { element, live, say, place };
 }

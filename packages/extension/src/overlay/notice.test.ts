@@ -53,6 +53,7 @@ function rig(opts: { orb?: ReturnType<typeof at> | null; card?: DOMRect | null }
       const i = timers.findIndex((t) => t.id === h);
       if (i >= 0) timers.splice(i, 1);
     },
+    now: () => clock,
   });
   document.body.append(notice.live, notice.element);
   const advance = (ms: number) => {
@@ -155,6 +156,40 @@ describe("the notice", () => {
     expect(r.notice.element.hidden).toBe(false);
     r.advance(1);
     expect(r.notice.element.hidden).toBe(true);
+  });
+
+  test("its time runs only while it is shown: a card that takes its room pauses it", () => {
+    (win as Window).happyDOM.setViewport({ width: 330, height: 140 });
+    const orb = at(142, 47);
+    const card = { left: 10, top: 0, right: 330, bottom: 106, width: 320, height: 106 } as DOMRect;
+    const r = rig({ orb });
+    r.notice.say("capturing a fresh look…");
+    r.advance(1000);
+    // A card arrives and takes its room: it waits, its time paused.
+    r.setCard(card);
+    r.notice.place();
+    expect(r.notice.element.style.visibility).toBe("hidden");
+    r.advance(20_000);
+    expect(r.notice.element.hidden).toBe(false);
+    // The card goes: the 3 seconds it had left.
+    r.setCard(null);
+    r.notice.place();
+    expect(r.notice.element.style.visibility).toBe("");
+    r.advance(2999);
+    expect(r.notice.element.hidden).toBe(false);
+    r.advance(1);
+    expect(r.notice.element.hidden).toBe(true);
+  });
+
+  test("it places itself again when the window changes size, in any frame", () => {
+    const r = rig({ orb: null });
+    r.notice.say("block HTML copied (12 chars)");
+    const before = Number.parseInt(r.notice.element.style.top, 10);
+    (win as Window).happyDOM.setViewport({ width: 600, height: 400 });
+    window.dispatchEvent(new (win as Window).Event("resize") as unknown as Event);
+    const after = Number.parseInt(r.notice.element.style.top, 10);
+    expect(after).toBeLessThan(before);
+    expect(after + 40).toBeLessThanOrEqual(400);
   });
 
   test("with no bubble on screen, the card's own corner", () => {
