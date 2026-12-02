@@ -8,6 +8,7 @@
 // action needs a trusted event; it is not draggable. Text from other people
 // and from pages only ever goes into text nodes.
 import { arrivalMore, previewFirstLine } from "@onlay/protocol";
+import { arrivalFallback, placeArrival } from "@onlay/render/arrival-place";
 import { avatar, el } from "./dom";
 import type { PersonView } from "./people";
 import { reasonIcon } from "./reason-icon";
@@ -38,9 +39,6 @@ export interface ArrivalBatch {
 
 /** How long the card stays, unless the pointer or focus holds it. */
 export const ARRIVAL_MS = 8000;
-/** Room kept between the card, the orb and the viewport's edges. */
-const GAP = 10;
-const EDGE = 8;
 
 const ARRIVAL_COPY = {
   open: "Open",
@@ -167,47 +165,6 @@ export function arrivalSpoken(
   if (more > 0)
     parts.push(more === 1 ? "And 1 more thread in Inbox." : `And ${more} more threads in Inbox.`);
   return parts.join(" ");
-}
-
-/** Which way something rises out of the orb: up from one below it, down from one above it, or out sideways. */
-export type Rise = "up" | "down" | "left" | "right";
-
-/**
- * Where the card goes, beside an orb at `orb` in a `vw`×`vh` viewport, for a
- * card `w`×`h`: above the orb when it fits, else below, else to its side;
- * aligned with the orb's nearer edge; always on screen. `rise` is the way it
- * moves into place, out of the orb: up when above it, down when below it.
- */
-export function placeArrival(
-  orb: { left: number; top: number; right: number; bottom: number },
-  w: number,
-  h: number,
-  vw: number,
-  vh: number,
-): { left: number; top: number; rise: Rise } {
-  const clampX = (x: number) => Math.min(Math.max(x, EDGE), Math.max(EDGE, vw - w - EDGE));
-  const clampY = (y: number) => Math.min(Math.max(y, EDGE), Math.max(EDGE, vh - h - EDGE));
-  const rightHalf = (orb.left + orb.right) / 2 > vw / 2;
-  const alignedX = clampX(rightHalf ? orb.right - w : orb.left);
-  if (orb.top - GAP - h >= EDGE) return { left: alignedX, top: orb.top - GAP - h, rise: "up" };
-  if (orb.bottom + GAP + h <= vh - EDGE)
-    return { left: alignedX, top: orb.bottom + GAP, rise: "down" };
-  const side = rightHalf ? orb.left - GAP - w : orb.right + GAP;
-  return {
-    left: clampX(side),
-    top: clampY((orb.top + orb.bottom) / 2 - h / 2),
-    rise: rightHalf ? "left" : "right",
-  };
-}
-
-/** With no orb on screen: the corner the orb sits in by default, rising up. */
-export function arrivalFallback(
-  w: number,
-  h: number,
-  vw: number,
-  vh: number,
-): { left: number; top: number; rise: Rise } {
-  return { left: Math.max(EDGE, vw - w - 18), top: Math.max(EDGE, vh - h - 74), rise: "up" };
 }
 
 export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {

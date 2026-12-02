@@ -126,19 +126,6 @@ export function agentTag(): HTMLElement {
   return tag;
 }
 
-/** A small toast controller bound to a shared toast element. */
-export function makeToast(host: HTMLElement): (text: string, ms?: number) => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  return (text: string, ms = 4000): void => {
-    host.textContent = text.slice(0, 400);
-    host.style.display = "block";
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      host.style.display = "none";
-    }, ms);
-  };
-}
-
 export function frameUrl(): string {
   return location.href.slice(0, LIMITS.MAX_URL);
 }
@@ -431,7 +418,24 @@ textarea.input { min-height: 54px; }
 .arrival-more:hover { color: var(--text); }
 .arrival-time { height: 2px; margin: 2px -10px 0 -12px; background: var(--amber-soft); }
 .arrival-time-left { height: 100%; background: var(--amber); transform-origin: left center; }
-.arrival-live {
+/* ── the notice — the card's look, for what has no other place on screen ──
+   One line (it may wrap) rising out of the orb by the card's rule, no buttons,
+   no face; the pointer passes through it. A problem carries the danger rule on
+   its edge, as the card carries the amber one of attention. */
+.notice {
+  position: fixed; z-index: 2147483647; width: max-content; max-width: min(340px, calc(100vw - 16px));
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow);
+  font: var(--text-sm)/1.4 var(--font); padding: 8px 12px; overflow-wrap: anywhere;
+  pointer-events: none; animation: arrival-rise var(--duration) var(--ease-out) both;
+}
+.notice[hidden] { display: none; }
+.notice.problem { border-left: 3px solid var(--danger); padding-left: 10px; }
+.notice[data-rise="up"] { animation-name: arrival-rise-up; }
+.notice[data-rise="left"] { animation-name: arrival-rise-left; }
+.notice[data-rise="right"] { animation-name: arrival-rise-right; }
+@media (prefers-reduced-motion: reduce) { .notice, .notice[data-rise] { animation: none; } }
+.arrival-live, .notice-live {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
@@ -575,12 +579,6 @@ textarea.input { min-height: 54px; }
   border: 2px solid var(--k-comment); border-radius: 3px; display: none;
 }
 .box.sel { border-color: var(--primary); }
-.toast {
-  position: fixed; top: 54px; right: 12px; z-index: 2147483647; max-width: 340px;
-  background: var(--surface); color: var(--text); border: 1px solid var(--border-soft);
-  font: 10px/1.5 var(--mono); padding: 6px 10px; border-radius: var(--radius); display: none;
-  box-shadow: var(--shadow-sm); word-break: break-word; pointer-events: none;
-}
 
 /* ── pins — outline-only anchors: rings mark context, never fills ── */
 .pin-layer { position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; }

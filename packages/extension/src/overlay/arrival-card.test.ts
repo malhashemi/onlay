@@ -10,7 +10,6 @@ import {
   arrivalWhere,
   createArrivalCard,
   parseArrivalItems,
-  placeArrival,
 } from "./arrival-card";
 
 let win: Window | null = null;
@@ -185,64 +184,10 @@ describe("the arrival card", () => {
 });
 
 describe("where it goes and what it says", () => {
-  test("above the orb when it fits, aligned with its nearer edge, else below or beside", () => {
-    const orb = { left: 1130, top: 730, right: 1176, bottom: 776 };
-    expect(placeArrival(orb, 320, 120, 1200, 800)).toEqual({ left: 856, top: 600, rise: "up" });
-    const topLeft = { left: 10, top: 10, right: 56, bottom: 56 };
-    expect(placeArrival(topLeft, 320, 120, 1200, 800)).toEqual({
-      left: 10,
-      top: 66,
-      rise: "down",
-    });
-    const tiny = placeArrival({ left: 600, top: 40, right: 646, bottom: 86 }, 320, 120, 700, 140);
-    expect(tiny.left + 320).toBeLessThanOrEqual(700 - 8);
-    expect(tiny.top).toBeGreaterThanOrEqual(8);
-    expect(tiny.rise).toBe("left");
-  });
-
-  // The bubble dragged anywhere: the card is wholly on screen, never over the
-  // bubble, and rises from the bubble's side of it (down from a bubble at the top).
   const VW = 1280;
   const VH = 800;
   const S = 46;
   const at = (left: number, top: number) => ({ left, top, right: left + S, bottom: top + S });
-  const spots = {
-    "top-left": { orb: at(0, 0), rise: "down" },
-    "top-right": { orb: at(VW - S, 0), rise: "down" },
-    "top centre": { orb: at(VW / 2 - S / 2, 0), rise: "down" },
-    "bottom-left": { orb: at(0, VH - S), rise: "up" },
-    "bottom-right": { orb: at(VW - S, VH - S), rise: "up" },
-    "bottom centre": { orb: at(VW / 2 - S / 2, VH - S), rise: "up" },
-    "left edge": { orb: at(0, VH / 2 - S / 2), rise: "up" },
-    "right edge": { orb: at(VW - S, VH / 2 - S / 2), rise: "up" },
-  } as const;
-  for (const [name, spot] of Object.entries(spots)) {
-    for (const h of [120, 240]) {
-      test(`a bubble at the ${name}: a ${h}px card is on screen, clear of it, rising ${spot.rise}`, () => {
-        const p = placeArrival(spot.orb, 320, h, VW, VH);
-        expect(p.left).toBeGreaterThanOrEqual(0);
-        expect(p.top).toBeGreaterThanOrEqual(0);
-        expect(p.left + 320).toBeLessThanOrEqual(VW);
-        expect(p.top + h).toBeLessThanOrEqual(VH);
-        const clear =
-          p.left + 320 <= spot.orb.left ||
-          p.left >= spot.orb.right ||
-          p.top + h <= spot.orb.top ||
-          p.top >= spot.orb.bottom;
-        expect(clear).toBe(true);
-        expect(p.rise).toBe(spot.rise);
-      });
-    }
-  }
-
-  test("too short for above or below: beside the bubble, sliding out of it", () => {
-    const left = placeArrival(at(0, 40), 320, 120, 900, 140);
-    expect(left.rise).toBe("right");
-    expect(left.left).toBeGreaterThanOrEqual(S);
-    const right = placeArrival(at(900 - S, 40), 320, 120, 900, 140);
-    expect(right.rise).toBe("left");
-    expect(right.left + 320).toBeLessThanOrEqual(900 - S);
-  });
 
   test("the card itself rises from the bubble: down from one at the top, up from one at the bottom", () => {
     let orb = at(VW / 2 - S / 2, 0);

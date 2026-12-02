@@ -150,7 +150,9 @@ test("Ctrl+. toggles the command bar; chords arm picks; only trusted clicks driv
   expect((doc.querySelector("[data-onlay-root]") as HTMLElement).shadowRoot).toBeNull();
   const shadow = captured as unknown as ShadowRoot;
   const backdrop = shadow.querySelector(".bar-backdrop") as HTMLElement;
-  const toast = shadow.querySelector(".toast") as HTMLElement;
+  // The one notice, said politely and shown beside the bubble.
+  const toast = shadow.querySelector(".notice") as HTMLElement;
+  const said = shadow.querySelector(".notice-live") as HTMLElement;
   expect(backdrop).toBeTruthy();
   expect(shadow.querySelector(".orb")).toBeTruthy(); // the launcher renders
 
@@ -177,6 +179,9 @@ test("Ctrl+. toggles the command bar; chords arm picks; only trusted clicks driv
   pressKey("c");
   pressKey("s");
   expect(toast.textContent).toBe("copy — click a block (Esc cancels)");
+  expect(said.textContent).toBe("copy — click a block (Esc cancels)");
+  // Rendered after everything the overlay opens, so nothing covers it.
+  expect(shadow.lastElementChild).toBe(toast);
 
   const clickAt = (trusted: boolean): Event => {
     const e = new w.MouseEvent("click", {

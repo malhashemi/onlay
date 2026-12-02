@@ -252,7 +252,7 @@ export function commentComposer(
     if (!body.text || (send as HTMLButtonElement).disabled) return;
     const spaceId = space.value();
     if (!spaceId) {
-      app.toast(`Comment not posted. ${HOSTED_COPY.noSpace}`);
+      app.toast(`Comment not posted. ${HOSTED_COPY.noSpace}`, undefined, "problem");
       return;
     }
     // Lost since it was chosen: nothing goes, the text stays.
@@ -270,7 +270,8 @@ export function commentComposer(
     const r = await createOnce(app, { kind: "comment", anchor, body }, spaceId, key, via);
     if (r.ok) {
       finishSend(input, key, revision, body);
-      app.toast("comment posted");
+      // A block's Comment shows as its pin; one on the page has nothing to show.
+      if (anchor.level !== "element") app.toast("comment posted");
       onDone();
     } else {
       (send as HTMLButtonElement).disabled = false;
@@ -505,10 +506,11 @@ export function changeComposer(
     );
     if (r.ok) finishSend(intent, key, revision, sent);
     if (r.ok && r.interactionId) {
-      app.toast("Edit sent for an agent.");
+      // The composer itself says it was sent.
       confirmSent(r.interactionId, spaceId);
     } else if (r.ok) {
-      app.toast("Edit sent for an agent.");
+      // A block's Edit shows as its pin; one on the page has nothing to show.
+      if (anchor.level !== "element") app.toast("Edit sent for an agent.");
       onDone();
     } else {
       (send as HTMLButtonElement).disabled = false;

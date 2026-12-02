@@ -45,12 +45,14 @@ export interface BatchTrayDeps {
 }
 
 /** How a document's send went: `note` is the tray's line when it didn't. */
-export type SendOutcome = { ok: true } | { ok: false; error: string; note: string };
+/** A document's batch sent, or not; `toAgent` when it went to an agent and left the page. */
+export type SendOutcome = { ok: true; toAgent?: true } | { ok: false; error: string; note: string };
 
 /** The tray's words. */
 export const BATCH_COPY = {
   tooMany: "Too many edits to send at once. Remove a few and send them in two goes.",
   notKept: "Those edits weren't kept, so they're off the page now.",
+  sent: "Edits sent.",
   describe: "Describe an edit",
   describeTitle: "Describe an edit for the whole page, or ask for variants of it",
   pageChanged: "The page changed after you made these edits. Close the tray and make them again.",
@@ -258,7 +260,7 @@ export function createBatchTray(app: App, deps: BatchTrayDeps = {}): BatchTray {
 
   function addOp(pending: PendingOp): boolean {
     if (ops.length >= LIMITS.MAX_MUTATION_OPS) {
-      app.toast("batch full");
+      app.toast("batch full", undefined, "problem");
       return false;
     }
     if (ops.length === 0) bound = deps.binding?.() ?? null;
@@ -341,7 +343,7 @@ export function createBatchTray(app: App, deps: BatchTrayDeps = {}): BatchTray {
     if (!(t instanceof HTMLElement)) return;
     const selector = cssPath(t).slice(0, LIMITS.MAX_SELECTOR);
     if (ops.length >= LIMITS.MAX_MUTATION_OPS) {
-      app.toast("batch full");
+      app.toast("batch full", undefined, "problem");
       return;
     }
     const pending: PendingOp = {
@@ -479,13 +481,13 @@ export function createBatchTray(app: App, deps: BatchTrayDeps = {}): BatchTray {
       deps.layer.whenKept(id, settle, 15_000, () => {
         if (awaitingKept.get(id) !== unwind) return;
         settle();
-        app.toast(BATCH_COPY.notKept);
+        app.toast(BATCH_COPY.notKept, undefined, "problem");
       });
     }
     ops.length = 0;
     bound = null;
     refresh();
-    return { ok: true };
+    return provenance ? { ok: true, toAgent: true } : { ok: true };
   }
 
   send.addEventListener("click", async (e) => {
@@ -531,7 +533,9 @@ export function createBatchTray(app: App, deps: BatchTrayDeps = {}): BatchTray {
       return;
     }
     status.textContent = "";
-    app.toast("Edits sent.");
+    // Kept edits stay on the page under the launcher's marker; edits gone to an
+    // agent come off it, and only that needs saying.
+    if (outcomes.some((o) => o.ok && o.toAgent)) app.toast(BATCH_COPY.sent);
     refresh();
     setOpen(false);
   }

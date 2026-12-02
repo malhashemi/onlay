@@ -544,21 +544,82 @@ p {
 .box.sel {
   border-color: var(--primary);
 }
-.toast {
+/* The notice: the arrival card's look, for what has no other place on
+   screen. One line rising out of the launcher by the card's rule (placed by
+   JS), no buttons, no face; a problem carries the danger rule on its edge. */
+.notice {
   position: fixed;
-  top: 54px;
-  right: 12px;
   z-index: 2147483647;
-  max-width: 340px;
+  width: max-content;
+  max-width: min(340px, calc(100vw - 16px));
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--border-soft);
-  font: 10px / 1.5 var(--mono);
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
-  word-break: break-word;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+  font: var(--text-sm) / 1.4 var(--font);
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
   pointer-events: none;
+  animation: ov-rise-down var(--duration) var(--ease-out) both;
+}
+.notice[hidden] {
+  display: none;
+}
+.notice.problem {
+  border-left: 3px solid var(--danger);
+  padding-left: 10px;
+}
+.notice[data-rise="up"] {
+  animation-name: ov-rise-up;
+}
+.notice[data-rise="left"] {
+  animation-name: ov-rise-left;
+}
+.notice[data-rise="right"] {
+  animation-name: ov-rise-right;
+}
+.notice-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@keyframes ov-rise-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes ov-rise-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes ov-rise-left {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+@keyframes ov-rise-right {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice,
+  .notice[data-rise] {
+    animation: none;
+  }
 }
 
 /* ── pins — outline-only anchors: rings mark context, never fills ── */

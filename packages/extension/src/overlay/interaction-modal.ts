@@ -275,7 +275,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     // Gone for this person (deleted, or access removed): close with a note (R3-C8).
     if (next === "not_found") {
       setOpen(false);
-      app.toast(HOSTED_COPY.threadGone);
+      app.toast(HOSTED_COPY.threadGone, undefined, "problem");
       return;
     }
     // A transient miss on a background tick must not blow away a live view
@@ -324,7 +324,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
           if (res.ok) return;
           undo();
           render();
-          app.toast("reaction not sent");
+          app.toast("reaction not sent", undefined, "problem");
         });
     };
     for (const [emoji, actors] of Object.entries(m.reactions ?? {})) {
@@ -587,7 +587,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
           } else {
             saving = false;
             save.disabled = false;
-            app.toast("couldn't save the edit");
+            app.toast("couldn't save the edit", undefined, "problem");
           }
         };
         const editActs = el("div", "msg-acts");
@@ -650,7 +650,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
               .then((res) => {
                 if (!res.ok) {
                   (del as HTMLButtonElement).disabled = false;
-                  app.toast("couldn't delete that");
+                  app.toast("couldn't delete that", undefined, "problem");
                 }
               });
           });
@@ -752,7 +752,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
             .send({ type: "interaction-resolve", interactionId: s.id } as never)
             .then((res) => {
               if (res.ok) setOpen(false);
-              else app.toast("couldn't resolve — try the full view");
+              else app.toast("couldn't resolve — try the full view", undefined, "problem");
             });
         });
         acts.appendChild(resolve);
@@ -764,7 +764,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
           void viewApp
             .send({ type: "interaction-reopen", interactionId: s.id } as never)
             .then((res) => {
-              if (!res.ok) app.toast("couldn't reopen — try the full view");
+              if (!res.ok) app.toast("couldn't reopen — try the full view", undefined, "problem");
             });
         });
         acts.appendChild(reopen);

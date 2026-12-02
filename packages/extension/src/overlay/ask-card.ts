@@ -282,7 +282,8 @@ export function buildAskCard(app: App, s: AskSnapshot, opts: AskCardOpts = {}): 
       ...(commentVal?.text ? { comment: commentVal } : {}),
     });
     if (r.ok) {
-      app.toast("answer recorded");
+      // The card shows the answer as soon as the space has it.
+      status.textContent = "";
       commentInput?.clear();
     } else status.textContent = `not sent: ${r.error ?? "unknown"}`;
   }

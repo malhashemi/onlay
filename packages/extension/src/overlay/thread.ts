@@ -343,7 +343,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
           if (res.ok) return;
           undo();
           render();
-          app.toast("reaction not sent");
+          app.toast("reaction not sent", undefined, "problem");
         });
     };
     const popIfPending = (node: HTMLElement, emoji: string): void => {

@@ -8,6 +8,7 @@
 // Everything is local. The store is memory, the agent is a script, and
 // nothing in this file makes a request.
 import { createPreviewEngine } from "@onlay/render";
+import { placeNotice } from "@onlay/render/arrival-place";
 import { COPY, OWN } from "../copy";
 import { createCommandBar } from "../overlay/bar";
 import { createComposerWindow } from "../overlay/composer";
@@ -127,16 +128,42 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
   const pinLayer = el("div", "pin-layer");
   const previewLabel = el("div", "preview-label");
   previewLabel.hidden = true;
-  const toastEl = el("div", "toast");
-  toastEl.setAttribute("role", "status");
+  // The notice, as the extension's (overlay/notice.ts): the arrival card's
+  // look, rising out of the launcher by the one placement rule, said politely.
+  const toastEl = el("div", "notice");
   toastEl.hidden = true;
+  const toastLive = el("div", "notice-live");
+  toastLive.setAttribute("role", "status");
+  toastLive.setAttribute("aria-live", "polite");
+  toastLive.setAttribute("aria-atomic", "true");
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
-  function toast(text: string, ms = 4000): void {
-    toastEl.textContent = text.slice(0, 400);
+  function placeToast(): void {
+    if (toastEl.hidden) return;
+    const r = toastEl.getBoundingClientRect();
+    const at = placeNotice(
+      mounted ? launcher.element.getBoundingClientRect() : null,
+      null,
+      r.width || 300,
+      r.height || 40,
+      window.innerWidth,
+      window.innerHeight,
+    );
+    toastEl.style.left = `${Math.round(at.left)}px`;
+    toastEl.style.top = `${Math.round(at.top)}px`;
+    toastEl.dataset.rise = at.rise;
+  }
+  function toast(text: string, ms = 4000, tone?: "problem"): void {
+    const line = text.slice(0, 400);
+    toastEl.textContent = line;
+    toastEl.classList.toggle("problem", tone === "problem");
     toastEl.hidden = false;
+    placeToast();
+    toastLive.textContent = "";
+    toastLive.textContent = line;
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.hidden = true;
+      toastLive.textContent = "";
     }, ms);
   }
 
@@ -204,22 +231,14 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
       resolve: (id) => store.resolve(id),
       reopen: (id) => store.reopen(id),
       cycle: (id, delta) => store.cycle(id, delta),
-      pick: (id) => {
-        store.pick(id);
-        toast(VARIANTS.pickSent);
-      },
-      discard: (id) => {
-        store.discard(id);
-        toast(VARIANTS.discardSent);
-      },
+      // A pick, a discard and a variant comment show in the panel itself.
+      pick: (id) => store.pick(id),
+      discard: (id) => store.discard(id),
       more: (id) => {
         store.askMore(id);
         toast(VARIANTS.askedMore);
       },
-      commentVariant: (id, text) => {
-        store.commentVariant(id, text, VARIANTS.prefix);
-        toast(VARIANTS.commented);
-      },
+      commentVariant: (id, text) => store.commentVariant(id, text, VARIANTS.prefix),
       away,
       close: () => closeThread(),
     },
@@ -230,15 +249,14 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
     onComment: (text) => {
       const at = pending;
       if (!at) return;
+      // The thread opens on it: nothing else to say.
       const item = store.comment(at.anchor, text);
-      toast(COMPOSER.commentPosted);
       openThread(item.id, false);
     },
     onEdit: (req) => {
       const at = pending;
       if (!at) return;
       const item = store.edit(at.anchor, req);
-      toast(COMPOSER.editSent);
       openThread(item.id, false);
     },
     onClosed: () => {
@@ -283,7 +301,6 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
   root.append(
     hoverBox,
     selBox,
-    toastEl,
     thread.element,
     composer.element,
     pinLayer,
@@ -291,6 +308,8 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
     previewLabel,
     bar.element,
     launcher.element, // after the bar: the orb rides above the backdrop
+    toastLive,
+    toastEl, // last: nothing the layer opens covers it
   );
   document.documentElement.appendChild(host);
   mounted = true;
@@ -398,6 +417,7 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
     "resize",
     () => {
       launcher.reclamp();
+      placeToast();
       reflow();
     },
     { signal },
@@ -484,9 +504,9 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
       void deps.rich
         .copy(html)
         .then((ok) =>
-          toast(
-            ok ? `block HTML copied (${html.length} chars)` : "copy failed — clipboard unavailable",
-          ),
+          ok
+            ? toast(`block HTML copied (${html.length} chars)`)
+            : toast("copy failed — clipboard unavailable", undefined, "problem"),
         );
       return;
     }

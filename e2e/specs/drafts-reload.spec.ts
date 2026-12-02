@@ -167,7 +167,7 @@ test("a Comment whose receipt was lost, sent again after a reload, is posted onc
   // The Comment reached the space; its receipt did not reach the page.
   await expect.poll(() => heldReceipts(sw)).toBeGreaterThan(0);
   await expect(pins(page)).toHaveCount(1);
-  await expect(overlay(page).getByText("comment posted")).toBeHidden();
+  // Without the receipt the composer stays open with its text.
   await expect(composerWindow(page)).toBeVisible();
 
   // Ada reloads and sends the restored text again; receipts flow once more.
@@ -177,7 +177,6 @@ test("a Comment whose receipt was lost, sent again after a reload, is posted onc
   const again = await openComment(page);
   await expect(again.getByRole("textbox")).toHaveText(WORDS);
   await again.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
   await expect(composerWindow(page)).toBeHidden();
 
   // One Comment, not two: on this page and on the next load of it. (Two on

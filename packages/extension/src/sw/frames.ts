@@ -10,15 +10,18 @@
 //   from the top frame:  framePickAll, frameCall
 //   from a child frame:  framePicked, framePlaced, frameOpen, frameReport, frameGone,
 //                        frameCommand
+//   from a child frame that owns blocks: frameNotice
 //   from any child frame, one that owns no blocks included: framePickHint
 //   from either:         framePickEnd
 // Service worker → content: pick-start, pick-end (every frame of the tab;
 //   `cancel` when a frame ended the pick rather than completed it),
 //   pick-hint (the top frame; it carries nothing but the pick's id),
+//   frame-notice (the top frame: a child's notice, its text, time and tone),
 //   frame-picked, frame-placed, frame-open, frame-report, frame-gone, frame-command (the top
 //   frame, each stamped with `frame: {documentId, url}`), frame-call (one
 //   child document, addressed by the document id the service worker stamped).
 import { AnchorSchema, LIMITS } from "@onlay/protocol";
+import { frameNoticeOf } from "../overlay/frame-notice";
 import { isWebAddress } from "../overlay/frame-owner";
 import { redactUrl } from "../overlay/redact-url";
 
@@ -257,6 +260,16 @@ export function createFrameRelay(ports: FramePorts): FrameRelay {
       if (!live || live.frameId === 0) return { ok: false, error: "sender" };
       if (!ID_RE.test(pickId)) return { ok: false, error: "invalid" };
       toTop(live.tabId, { type: "pick-hint", pickId });
+      return { ok: true };
+    },
+    // A child frame has something to tell the person (a copy, an error): the
+    // top frame says it, out of the bubble only it has. Checked, never stamped.
+    frameNotice: async (m, s) => {
+      const c = childOf(s);
+      if (!c) return { ok: false, error: "sender" };
+      const said = frameNoticeOf(m);
+      if (!said) return { ok: false, error: "invalid" };
+      toTop(c.tabId, { type: "frame-notice", ...said });
       return { ok: true };
     },
     // A trusted click in a child chose a block: the top frame takes it on.

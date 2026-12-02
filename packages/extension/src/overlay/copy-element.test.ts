@@ -31,10 +31,11 @@ describe("copyElement", () => {
   test("a refused clipboard write toasts the failure", async () => {
     const target = { outerHTML: "<p>x</p>" } as unknown as Element;
     const toasts: string[] = [];
-    copyElement(target, { writeText: () => Promise.reject(new Error("denied")) }, (t) =>
-      toasts.push(t),
+    copyElement(target, { writeText: () => Promise.reject(new Error("denied")) }, (t, _ms, tone) =>
+      toasts.push(`${tone}: ${t}`),
     );
     await flush();
-    expect(toasts).toEqual(["copy failed — clipboard unavailable"]);
+    // Said as a problem.
+    expect(toasts).toEqual(["problem: copy failed — clipboard unavailable"]);
   });
 });

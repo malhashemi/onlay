@@ -33,7 +33,7 @@ test("the overlay works on a strict-CSP page without a single violation of its o
 
   await runCommand(page, "Copy block HTML");
   await page.locator("#title").click();
-  await expect(overlay(page).locator(".toast")).toHaveText(/block HTML copied \(\d+ chars\)/);
+  await expect(overlay(page).locator(".notice")).toHaveText(/block HTML copied \(\d+ chars\)/);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('id="title"');
 
   await commentOnBlock(page, "#card-alpha h2", null, [

@@ -12,6 +12,7 @@ import { pinBlock } from "./anchors";
 import { captureSnapshot } from "./capture";
 import { bindCapture } from "./capture/binding";
 import { frameUrl } from "./dom";
+import type { NoticeTone } from "./notice";
 import { pageKey } from "./page-url";
 import { type PersonView, unknownPerson } from "./people";
 import { noteInteractionSpace, noteSetSpace, spaceOfFrame } from "./space-of";
@@ -50,7 +51,8 @@ export interface App {
   readonly shadow: ShadowRoot;
   readonly host: HTMLElement;
   readonly isTopFrame: boolean;
-  toast(text: string, ms?: number): void;
+  /** Tell the person something with no other place on screen (overlay/notice.ts). */
+  toast(text: string, ms?: number, tone?: NoticeTone): void;
   frameUrl(): string;
   /** Every space's snapshots whose URL prefix-matches this frame (the pure view). */
   interactions(): Snapshot[];
@@ -182,7 +184,7 @@ export interface AppOptions {
   shadow: ShadowRoot;
   host: HTMLElement;
   isTopFrame: boolean;
-  toast(text: string, ms?: number): void;
+  toast(text: string, ms?: number, tone?: NoticeTone): void;
   /**
    * This document owns blocks (an http(s) page with an origin of its own, or
    * the top frame). One that does not never sends a page sync, on any path
@@ -248,7 +250,7 @@ export function createApp(opts: AppOptions): App {
   const staleContextToast = (): void => {
     if (staleToasted) return;
     staleToasted = true;
-    opts.toast("Onlay was updated — refresh this page to reconnect", 8000);
+    opts.toast("Onlay was updated — refresh this page to reconnect", 8000, "problem");
   };
 
   /** Fire-and-forget the captured element to the SW; failure only toasts. */
@@ -272,9 +274,9 @@ export function createApp(opts: AppOptions): App {
         })
         .then(
           (res: SendResult | undefined) => {
-            if (res && !res.ok) opts.toast("captured block not uploaded");
+            if (res && !res.ok) opts.toast("captured block not uploaded", undefined, "problem");
           },
-          () => opts.toast("captured block not uploaded"),
+          () => opts.toast("captured block not uploaded", undefined, "problem"),
         );
     } catch {
       staleContextToast();
@@ -594,7 +596,8 @@ export function createApp(opts: AppOptions): App {
           return;
         }
       }
-      if (!msg.ok) app.toast(`${msg.kind} not saved: ${msg.reason ?? "unknown"}`);
+      if (!msg.ok)
+        app.toast(`${msg.kind} not saved: ${msg.reason ?? "unknown"}`, undefined, "problem");
     },
   }) as App & AppInternals;
 }

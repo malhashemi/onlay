@@ -69,7 +69,7 @@ describe("follow control", () => {
           state = following;
           return true;
         },
-        say: (t) => said.push(t),
+        say: (t, tone) => said.push(tone ? `${tone}: ${t}` : t),
       },
       "a",
       "s",
@@ -96,7 +96,11 @@ describe("follow control", () => {
     );
     expect(none).toBeNull();
     const btn = followButton(
-      { state: () => false, set: async () => false, say: (t) => said.push(t) },
+      {
+        state: () => false,
+        set: async () => false,
+        say: (t, tone) => said.push(tone ? `${tone}: ${t}` : t),
+      },
       "a",
       "s",
     );
@@ -105,7 +109,8 @@ describe("follow control", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(btn.textContent).toBe(FOLLOW_COPY.follow);
-    expect(said).toEqual([FOLLOW_COPY.failed]);
+    // A refusal is said as a problem.
+    expect(said).toEqual([`problem: ${FOLLOW_COPY.failed}`]);
   });
 });
 

@@ -198,7 +198,8 @@ export function copyAndRemember(
       rememberCopied(copiedStore(), app, items);
       app.requestRender();
     }
-    app.toast(ok ? COPY_COPY.copied : COPY_COPY.failed);
+    if (ok) app.toast(COPY_COPY.copied);
+    else app.toast(COPY_COPY.failed, undefined, "problem");
     return ok;
   });
 }
