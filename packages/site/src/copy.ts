@@ -26,6 +26,7 @@ export const COPY = {
     links: {
       page: "On the page",
       agent: "Agents",
+      attention: "Attention",
       inbox: "Inbox",
       privacy: "Privacy",
     },
@@ -38,6 +39,7 @@ export const COPY = {
     headlineAlternates: ["Comment and Edit on any live page.", "Work on the page with your agent."],
     sub: "Onlay is a Chrome extension that anchors Comments and Edits to any live web page. Review with teammates, hand work to your own coding agent, and track what needs you in one Inbox.",
     ctaPrimary: INSTALL_CTA,
+    stepsNote: "Two steps: add the extension, then connect your agent.",
     ctaSecondary: `Watch the film (${clock(FILM.seconds)})`,
     invite: {
       default: "This page is live. Open the launcher or press Ctrl+., then pick any block.",
@@ -71,15 +73,20 @@ export const COPY = {
   agent: {
     label: "Your agent",
     headline: "Hand work to your own coding agent.",
-    body: "Write @agent in any thread, or create an Edit. Your agent connects over MCP, reads the thread and block, replies, proposes Variants, or updates your source and marks the Edit implemented. It acts as you, and everything it writes is tagged “agent”.",
-    setupIntro: "Connect Claude Code, Codex, or any agent that speaks MCP.",
+    body: "Write @agent in any thread, or create an Edit. Your agent connects over MCP, reads the thread and block, replies, proposes Variants, or updates your source and marks the Edit implemented. Before answering, it can react so you know a message was seen. It acts as you: everything it writes is marked “agent”, and its reactions are shown apart from yours, marked the same way.",
+    setupLink: "Connect your agent in step 2",
     tabs: { claude: "Claude Code", codex: "Codex", others: "Other agents", mcp: "MCP URL" },
     signin: "Your agent prompts you to sign in the first time it connects.",
+  },
+  attention: {
+    label: "Attention",
+    headline: "Know what needs you as it arrives.",
+    body: "You follow every thread you take part in; unfollow anytime, and mentions still reach you. While anything needs you, the launcher bubble wears an amber ring and a count. When something arrives, a card with a reason icon rises in the tab you are looking at, or you get one system notification instead, never both. Reactions to your messages are a notice only, never in your Inbox.",
   },
   inbox: {
     label: "Inbox and spaces",
     headline: "One Inbox for what needs you.",
-    body: "The Inbox shows what needs you, what waits on others or an agent, and what recently resolved across pages and spaces. Work in personal or shared spaces, or share one thread by email, from the extension or the web app on your phone.",
+    body: "The Inbox shows what needs you, what waits on others or an agent, and what recently resolved across pages and spaces. Threads you take part in appear there for new replies, and a small icon on each row says why it needs you. Work in personal or shared spaces, or share one thread by email, from the extension or the web app on your phone.",
   },
   privacy: {
     label: "Privacy",
@@ -95,13 +102,16 @@ export const COPY = {
   },
   install: {
     headline: "Use Onlay on any live page.",
-    body: STORE_LISTED
-      ? "Add the extension from the Chrome Web Store, sign in, and start a Comment or Edit wherever the work lives. Connect your coding agent whenever you are ready."
-      : "Install the extension, sign in, and start a Comment or Edit wherever the work lives. Connect your coding agent whenever you are ready.",
+    body: "Getting started takes two steps: add the extension, then connect your coding agent.",
     cta: INSTALL_CTA,
     /** Shown only once the store listing is live (until then the button itself leads there). */
     alt: STORE_LISTED ? "Or download the unpacked build to load in Developer mode." : null,
     signin: "Sign in with an email code, Google, or Microsoft.",
+    /** The two steps, of equal weight. Step 1's sentence is `signin`; step 2's tabs are the agent's. */
+    step1: "Add the extension and sign in",
+    step2: "Connect your coding agent",
+    step2Body:
+      "Connect Claude Code, Codex, or any agent that speaks MCP; without one, @agent mentions and Edits stay unanswered.",
   },
   footer: {
     description:
@@ -176,6 +186,13 @@ export const OWN = {
       "@Maya Chen is forty still right for Studio?",
       "@agent could this line be shorter?",
       "Studio copy is approved.",
+    ],
+    /** The Attention fragment: what arrived for Daniel, and the three rows that need him. */
+    attentionReply: "Yes, keep monthly and put billed yearly under both.",
+    attentionRows: [
+      "@Daniel Ortiz should Studio list seats too?",
+      "Should billed yearly sit under both prices?",
+      "Align the Team and Studio plan cards",
     ],
   },
   privacyLink: "Read the privacy page",

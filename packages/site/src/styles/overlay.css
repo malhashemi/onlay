@@ -544,6 +544,148 @@ p {
 .box.sel {
   border-color: var(--primary);
 }
+/* The arrival card (the extension's dom.ts sheet): something new rises from
+   the launcher, once. Anchored to it wherever it was dragged (placed by JS),
+   the overlay's card look with the amber edge of attention. It rises a few px
+   into place and settles; with reduced motion it simply appears. */
+.arrival-card {
+  position: fixed;
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+  padding: 10px 10px 0 12px;
+  pointer-events: auto;
+  overflow: hidden;
+  animation: ov-rise-down var(--duration) var(--ease-out) both;
+}
+.arrival-card[hidden] {
+  display: none;
+}
+.arrival-card[data-rise="up"] {
+  animation-name: ov-rise-up;
+}
+.arrival-card[data-rise="left"] {
+  animation-name: ov-rise-left;
+}
+.arrival-card[data-rise="right"] {
+  animation-name: ov-rise-right;
+}
+.arrival-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+.arrival-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.arrival-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.arrival-title {
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arrival-line {
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arrival-where {
+  color: var(--text-mute);
+  font: 10px / 1.4 var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arrival-x {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: var(--text-mute);
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-xs);
+  font-size: 15px;
+  line-height: 1;
+}
+.arrival-x:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.arrival-x:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+.arrival-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 31px;
+}
+.arrival-time {
+  height: 2px;
+  margin: 2px -10px 0 -12px;
+  background: var(--amber-soft);
+}
+.arrival-time-left {
+  height: 100%;
+  background: var(--amber);
+  transform-origin: left center;
+}
+/* At rest in a section's sample: risen already, its time line full. */
+.arrival-card.at-rest {
+  position: static;
+  animation: none;
+  pointer-events: none;
+}
+.arrival-card.at-rest .arrival-x {
+  cursor: default;
+}
+.arrival-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .arrival-card,
+  .arrival-card[data-rise] {
+    animation: none;
+  }
+}
 /* The notice: the arrival card's look, for what has no other place on
    screen. One line rising out of the launcher by the card's rule (placed by
    JS), no buttons, no face; a problem carries the danger rule on its edge. */
@@ -565,6 +707,10 @@ p {
 }
 .notice[hidden] {
   display: none;
+}
+/* Said, but undrawn while no place clears the arrival card. */
+.notice.waiting {
+  visibility: hidden;
 }
 .notice.problem {
   border-left: 3px solid var(--danger);

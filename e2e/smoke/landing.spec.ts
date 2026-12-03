@@ -94,3 +94,101 @@ test("on a short window the demo's Edit keeps Generate variants and Cancel withi
   expect((cardBox?.y ?? height) + (cardBox?.height ?? 0)).toBeLessThanOrEqual(height);
   await context.close();
 });
+
+test("the demo agent's answer rises as an arrival card when its thread is not in front of the visitor", async ({
+  origin,
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${origin}/`);
+  await expect(page.locator("html[data-demo='sim']")).toBeAttached();
+  // An Edit with Variants on the headline: the thread opens on it; the visitor closes it.
+  await page.keyboard.press("e");
+  await page.keyboard.press("e");
+  await page.locator("#headline").click();
+  const composer = page.locator('.composer-window[role="dialog"][aria-label="Edit"]');
+  await composer.getByRole("button", { name: "Variants", exact: true }).click();
+  await composer.getByRole("button", { name: "Generate variants", exact: true }).click();
+  const panel = page.locator(".thread-panel");
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel).toBeHidden();
+
+  // The agent answers: the card rises from the launcher, in the product's words.
+  const card = page.locator(".arrival-card");
+  await expect(card).toBeVisible();
+  await expect(card.locator(".arrival-title")).toHaveText("Your agent answered");
+  await expect(card.locator(".reason-icon")).toHaveAttribute("aria-label", "agent answered");
+  await expect(page.locator(".arrival-live")).toHaveText(/^Onlay: Your agent answered\./);
+  // Risen above the launcher, and it never took focus.
+  const orb = await page.locator(".orb").boundingBox();
+  const box = await card.boundingBox();
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(orb?.y ?? 0);
+  expect(
+    await card.evaluate((n) => n.contains((n.getRootNode() as ShadowRoot).activeElement)),
+  ).toBe(false);
+  // Open opens the thread, where the answer is.
+  await card.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(card).toBeHidden();
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".msg").getByText("Posted Variants for this headline.")).toBeVisible();
+  await context.close();
+});
+
+test("the demo says nothing when the visitor is looking at the thread the agent answers", async ({
+  origin,
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${origin}/`);
+  await expect(page.locator("html[data-demo='sim']")).toBeAttached();
+  await page.keyboard.press("e");
+  await page.keyboard.press("e");
+  await page.locator("#headline").click();
+  const composer = page.locator('.composer-window[role="dialog"][aria-label="Edit"]');
+  await composer.getByRole("button", { name: "Variants", exact: true }).click();
+  await composer.getByRole("button", { name: "Generate variants", exact: true }).click();
+  const panel = page.locator(".thread-panel");
+  await expect(panel.locator(".msg").getByText("Posted Variants for this headline.")).toBeVisible();
+  await expect(page.locator(".arrival-card")).toBeHidden();
+  await context.close();
+});
+
+for (const width of [1280, 390]) {
+  test(`at ${width}px, "Your agent" lands on step 2, whose tabs work`, async ({
+    origin,
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width, height: 844 } });
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    await page
+      .locator("#agents")
+      .getByRole("link", { name: "Connect your agent in step 2" })
+      .click();
+    await expect(page).toHaveURL(/#install-agent$/);
+    const step = page.locator("#install-agent");
+    await expect(step).toBeInViewport();
+    await expect(step.getByRole("heading", { name: "Connect your coding agent" })).toBeVisible();
+    // Each tab shows its own commands.
+    for (const [tab, text] of [
+      ["Codex", "codex plugin add onlay@onlay"],
+      ["Other agents", "npx skills add malhashemi/onlay --skill onlay"],
+      ["MCP URL", `${origin}/mcp`],
+      ["Claude Code", "claude plugin install onlay@onlay"],
+    ] as const) {
+      await step.locator("label.tab", { hasText: tab }).click();
+      await expect(step.locator(".tab-panel:visible")).toContainText(text);
+    }
+    // The steps keep their order and weight: side by side, or 1 above 2.
+    const one = await page.locator("#install-extension").boundingBox();
+    const two = await step.boundingBox();
+    if (width >= 900) {
+      expect(one?.width).toBeCloseTo(two?.width ?? 0, 0);
+      expect(one?.y).toBeCloseTo(two?.y ?? 0, 0);
+    } else expect((one?.y ?? 0) + (one?.height ?? 0)).toBeLessThan(two?.y ?? 0);
+    await context.close();
+  });
+}

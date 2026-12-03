@@ -1,6 +1,7 @@
 // The page's words: the brand's lexicon holds everywhere, the film's length
 // is one number, and no button names a place it does not lead to.
 import { describe, expect, test } from "bun:test";
+import { AGENT_SETUP_LINES } from "@onlay/protocol";
 import { CHROME_WEB_STORE_URL, FILM, installHref, PATHS, STORE_LISTED, serviceUrl } from "./config";
 import { COPY, OWN } from "./copy";
 import * as PRODUCT from "./overlay/strings";
@@ -93,6 +94,12 @@ describe("the service", () => {
     expect(JSON.parse(AGENT_SETUP.mcpConfig())).toEqual({
       mcpServers: { onlay: { type: "http", url: `${origin}/mcp` } },
     });
+  });
+
+  test("step 2's commands are the protocol's, the ones /install and the web app show", () => {
+    expect(AGENT_SETUP.claude).toBe(AGENT_SETUP_LINES.claude);
+    expect(AGENT_SETUP.codex).toBe(AGENT_SETUP_LINES.codex);
+    expect(AGENT_SETUP.others).toBe(AGENT_SETUP_LINES.others);
   });
 
   test("the site's own pages stay relative", () => {

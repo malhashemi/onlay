@@ -238,3 +238,12 @@ export const MENTION = {
 
 /** render/src/reactions.ts — the quick-react set. */
 export const REACTIONS: readonly string[] = ["👍", "✅", "👀", "🎉", "❤️"];
+
+/** arrival-card.ts — ARRIVAL_COPY: the card's two controls. */
+export const ARRIVAL = {
+  open: "Open",
+  dismiss: "Dismiss",
+  dismissGlyph: "×",
+  /** `arrivalWhere`: the thread is on the page the card shows on. */
+  onThisPage: "on this page",
+} as const;
