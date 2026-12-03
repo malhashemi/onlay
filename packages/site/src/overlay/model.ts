@@ -28,6 +28,8 @@ export interface Msg {
   replyTo?: string;
   /** emoji → the people who reacted. */
   reactions: Record<string, string[]>;
+  /** emoji → the people whose agent reacted (the agent's own act, kept apart). */
+  agentReactions?: Record<string, string[]>;
 }
 
 export interface Variant {

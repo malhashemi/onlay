@@ -9,7 +9,7 @@
 // latest snapshot.
 import { previewFirstLine, type RawThreadMsg } from "@onlay/protocol";
 import { sameRevision } from "@onlay/render/mentions";
-import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
+import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { getPrefs, patchPrefs } from "../prefs";
 import { anchorLabel } from "./anchors";
 import type { App, InteractionSnap as Snapshot } from "./app";
@@ -24,7 +24,7 @@ import {
   copyAndRemember,
   itemText,
 } from "./copy-agent";
-import { agentTag, avatar, el, icon, microLabel, scaled } from "./dom";
+import { agentChip, agentTag, avatar, el, icon, microLabel, scaled } from "./dom";
 import {
   clearDraftIfUnchanged,
   draftRevision,
@@ -363,6 +363,11 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
         toggle(emoji, !on);
       });
       wrap.appendChild(chip);
+    }
+    // An agent's reaction: a chip of its own, marked; a click toggles the person's own.
+    for (const c of agentReactionChips(m, self, (id) => app.person(id, s.spaceId).name)) {
+      const mine = self !== null && (m.reactions?.[c.emoji] ?? []).includes(self);
+      wrap.appendChild(agentChip(c, () => toggle(c.emoji, !mine)));
     }
     // Quick-add offers only emojis that don't have a chip yet: an existing
     // reaction is joined/left by clicking ITS chip (highlight, never a

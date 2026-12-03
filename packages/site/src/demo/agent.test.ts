@@ -140,6 +140,16 @@ describe("everything else", () => {
     }
   });
 
+  test("taking it, the agent reacts 👀 to the message that asked, as its own, then answers", () => {
+    const item = store.comment(OTHER, "@agent thoughts?");
+    timers.advance(100);
+    const taken = store.get(item.id);
+    expect(taken?.thread[0]?.agentReactions).toEqual({ "👀": ["you"] });
+    expect(taken?.thread[0]?.reactions).toEqual({});
+    timers.advance(300);
+    expect(store.get(item.id)?.thread.at(-1)).toMatchObject({ agent: true, text: WORDS.other });
+  });
+
   test("a thread resolved before the agent answers gets no answer", () => {
     const item = store.comment(OTHER, "@agent thoughts?");
     timers.advance(100);

@@ -126,6 +126,26 @@ export function agentTag(): HTMLElement {
   return tag;
 }
 
+/**
+ * An agent's reaction chip: the emoji and a small "agent" tag, as an agent's
+ * message wears one; named "{name}'s agent" (or "Your agent") with the emoji
+ * kept in its accessible name. A click is the person's own toggle (`onClick`).
+ */
+export function agentChip(
+  c: { emoji: string; tooltip: string; label: string },
+  onClick: () => void,
+): HTMLElement {
+  const chip = el("button", "react react-agent");
+  chip.title = c.tooltip;
+  chip.setAttribute("aria-label", c.label);
+  chip.append(el("span", undefined, c.emoji), el("span", "react-agent-tag", "agent"));
+  chip.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    onClick();
+  });
+  return chip;
+}
+
 export function frameUrl(): string {
   return location.href.slice(0, LIMITS.MAX_URL);
 }
@@ -736,6 +756,12 @@ textarea.input { min-height: 54px; }
 .react.on { background: color-mix(in oklch, var(--primary) 22%, var(--surface-2)); border-color: var(--primary); color: color-mix(in oklch, var(--primary) 60%, var(--ink)); }
 .react.pop { animation: react-pop var(--duration-fast) var(--ease); }
 @keyframes react-pop { 0% { transform: scale(1); } 50% { transform: scale(1.3); } 100% { transform: scale(1); } }
+/* An agent's reaction: its own chip, a dashed edge and the small "agent" tag. */
+.react.react-agent { border-style: dashed; }
+.react-agent-tag {
+  padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radius-full);
+  font: 9px/1.4 var(--mono); color: var(--text-mute);
+}
 .react-bar { display: flex; gap: 3px; }
 .react-bar .react { font-size: 15px; padding: 2px 7px; line-height: 1.2; }
 

@@ -53,7 +53,7 @@ import {
   variantRungVerdict,
 } from "@onlay/render/interaction-view";
 import { mentionSpellings, sameRevision, withPrefix } from "@onlay/render/mentions";
-import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
+import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { overlayCodeBlock } from "./overlay/code-blocks";
 import {
   clearDraft,
@@ -136,6 +136,22 @@ const editorApp: TokenInputApp = {
 };
 
 /* ── small DOM builders ───────────────────────────────────────────── */
+
+/** An agent's reaction chip (the overlay's `agentChip`): emoji, "agent" tag, its words. */
+function agentChip(
+  c: { emoji: string; tooltip: string; label: string },
+  onClick: () => void,
+): HTMLElement {
+  const chip = el("button", "react react-agent");
+  chip.title = c.tooltip;
+  chip.setAttribute("aria-label", c.label);
+  chip.append(el("span", undefined, c.emoji), el("span", "react-agent-tag", "agent"));
+  chip.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    onClick();
+  });
+  return chip;
+}
 
 function el(tag: string, cls?: string, text?: string): HTMLElement {
   const n = document.createElement(tag);
@@ -1558,6 +1574,11 @@ function msgReactions(s: Snapshot, m: ThreadMsg): HTMLElement {
       toggle(emoji, !on);
     });
     wrap.appendChild(chip);
+  }
+  // An agent's reaction: a chip of its own, marked; a click toggles the person's own.
+  for (const c of agentReactionChips(m, selfId, (id) => personOf(id).name)) {
+    const mine = selfId !== null && (m.reactions?.[c.emoji] ?? []).includes(selfId);
+    wrap.appendChild(agentChip(c, () => toggle(c.emoji, !mine)));
   }
   if (canFollowThrough(s.state)) {
     const bar = el("div", "react-bar");

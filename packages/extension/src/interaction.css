@@ -318,6 +318,19 @@ a:hover {
   border-color: var(--primary);
   background: color-mix(in oklch, var(--primary) 18%, var(--card));
 }
+/* An agent's reaction: its own chip, a dashed edge and the small "agent" tag. */
+.react.react-agent {
+  border-style: dashed;
+}
+.react-agent-tag {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
 .react-bar {
   display: flex;
   gap: 3px;

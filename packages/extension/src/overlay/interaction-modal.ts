@@ -14,7 +14,7 @@
 import { previewFirstLine } from "@onlay/protocol";
 import { shownUrl } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
-import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
+import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { HOSTED_COPY } from "../hosted-copy";
 import { anchorLabel } from "./anchors";
 import type { App, InteractionSnap as Snapshot } from "./app";
@@ -28,7 +28,7 @@ import {
   copyAndRemember,
   itemText,
 } from "./copy-agent";
-import { agentTag, avatar, el, icon, microLabel } from "./dom";
+import { agentChip, agentTag, avatar, el, icon, microLabel } from "./dom";
 import {
   clearDraft,
   clearDraftIfUnchanged,
@@ -338,6 +338,11 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
         toggle(emoji, !on);
       });
       wrap.appendChild(chip);
+    }
+    // An agent's reaction: a chip of its own, marked; a click toggles the person's own.
+    for (const c of agentReactionChips(m, self, (id) => personOf(id).name)) {
+      const mine = self !== null && (m.reactions?.[c.emoji] ?? []).includes(self);
+      wrap.appendChild(agentChip(c, () => toggle(c.emoji, !mine)));
     }
     // Existing chips stay readable forever; NEW reactions only while the
     // thread follows through (the PWA's split).

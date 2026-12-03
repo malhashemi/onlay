@@ -49,7 +49,7 @@ import {
   variantLooks,
 } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
-import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
+import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import type { Fail, VariantSetSummary } from "../api";
 import * as api from "../api";
 import { uploadAttachment } from "../attach";
@@ -1010,6 +1010,20 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
       const b = button(`reaction ${on ? "on" : ""}`, `${emoji} ${people.length}`, () => {
         void doReact(s, m, bar, emoji, !on);
       });
+      b.disabled = !can.react;
+      disableOffline(b);
+      bar.append(b);
+    }
+    // An agent's reaction: a chip of its own with the small "agent" tag, named
+    // for whose agent; a click toggles the person's own reaction of that emoji.
+    for (const c of agentReactionChips(m, me, (id) => who(id).name)) {
+      const mine = (current[c.emoji] ?? []).includes(me);
+      const b = button("reaction reaction-agent", "", () => {
+        void doReact(s, m, bar, c.emoji, !mine);
+      });
+      b.append(el("span", undefined, c.emoji), el("span", "reaction-agent-tag", "agent"));
+      b.title = c.tooltip;
+      b.setAttribute("aria-label", c.label);
       b.disabled = !can.react;
       disableOffline(b);
       bar.append(b);

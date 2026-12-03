@@ -1004,6 +1004,17 @@ p {
 .react.pop {
   animation: ov-react-pop var(--duration-fast) var(--ease);
 }
+/* An agent's reaction: its own chip, a dashed edge and the small "agent" tag. */
+.react.react-agent {
+  border-style: dashed;
+}
+.react-agent-tag {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font: 9px / 1.4 var(--mono);
+  color: var(--text-mute);
+}
 .react-bar {
   display: flex;
   gap: 3px;

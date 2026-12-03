@@ -79,6 +79,8 @@ export interface DemoStore {
   /* the agent's side */
   take(id: string): void;
   agentReply(id: string, text: string): void;
+  /** The agent reacts to a message as its own (`agentReactions`), never its person's. */
+  agentReact(id: string, msgId: string, emoji: string): void;
   postVariants(id: string, variants: Variant[], preview: boolean): void;
   addVariant(id: string, variant: Variant): void;
 
@@ -225,6 +227,7 @@ export function createStore(deps: StoreDeps): DemoStore {
       m.deleted = true;
       m.text = "";
       m.reactions = {};
+      delete m.agentReactions;
       changed();
     },
 
@@ -325,6 +328,15 @@ export function createStore(deps: StoreDeps): DemoStore {
       const item = find(id);
       if (item?.agentWork !== "pending") return;
       item.agentWork = "taken";
+      changed();
+    },
+
+    agentReact(id, msgId, emoji) {
+      const m = find(id)?.thread.find((x) => x.id === msgId);
+      if (!m || m.deleted) return;
+      const who = new Set(m.agentReactions?.[emoji] ?? []);
+      who.add(self);
+      m.agentReactions = { ...(m.agentReactions ?? {}), [emoji]: [...who] };
       changed();
     },
 

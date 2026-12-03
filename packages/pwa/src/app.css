@@ -1096,6 +1096,21 @@ textarea.field {
   opacity: 0.45;
   cursor: default;
 }
+/* An agent's reaction: its own chip, a dashed edge and the small "agent" tag. */
+.reaction.reaction-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-style: dashed;
+}
+.reaction-agent-tag {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
 .reaction.on {
   border-color: var(--ring);
   box-shadow: var(--ring-hairline);
