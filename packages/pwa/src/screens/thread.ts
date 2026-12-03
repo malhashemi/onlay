@@ -16,7 +16,7 @@ import type {
   RawThreadMsg,
   ShareListResponse,
 } from "@onlay/protocol";
-import { makeRef, previewFirstLine } from "@onlay/protocol";
+import { makeRef, previewFirstLine, reactorsOf } from "@onlay/protocol";
 import {
   changedSinceCopied,
   interactionUpdatedAt,
@@ -49,7 +49,7 @@ import {
   variantLooks,
 } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
-import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
+import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import type { Fail, VariantSetSummary } from "../api";
 import * as api from "../api";
 import { uploadAttachment } from "../attach";
@@ -435,7 +435,12 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
     const whoLine = el("div", "who-line");
     whoLine.append(avatar(author, "sm"), el("span", "who-name", author.name));
     const space = spaceOf(ctx, spaceId);
-    if (space && ctx.me.spaces.length > 1) whoLine.append(el("span", "detail-age", space.name));
+    if (space && ctx.me.spaces.length > 1) {
+      // The space name gives way: cut with an ellipsis, all of it in the tooltip.
+      const spaceName = el("span", "detail-age who-space", space.name);
+      spaceName.title = space.name;
+      whoLine.append(spaceName);
+    }
     if (s.waitingOn.length > 0) {
       whoLine.append(el("span", "who-arrow", "→"));
       for (const wid of s.waitingOn) whoLine.append(avatar(who(wid), "sm"));
@@ -1014,12 +1019,26 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
       disableOffline(b);
       bar.append(b);
     }
+    // An agent's reaction: a chip of its own with the small "agent" tag, named
+    // for whose agent; a click toggles the person's own reaction of that emoji.
+    for (const c of agentReactionChips(m, me, (id) => who(id).name)) {
+      const mine = reactorsOf(current, c.emoji).includes(me);
+      const b = button("reaction reaction-agent", "", () => {
+        void doReact(s, m, bar, c.emoji, !mine);
+      });
+      b.append(el("span", undefined, c.emoji), el("span", "reaction-agent-tag", "agent"));
+      b.title = c.tooltip;
+      b.setAttribute("aria-label", c.label);
+      b.disabled = !can.react;
+      disableOffline(b);
+      bar.append(b);
+    }
     if (can.react && !m.system && canFollowThrough(s.state)) {
       // The quick-react row stays visible (never a lone "+") but quiet —
       // desaturated until touched, so five glyphs don't shout under every
       // message. An emoji already reacted with shows as its count pill instead.
       for (const glyph of REACTIONS) {
-        if (current[glyph]) continue;
+        if (reactorsOf(current, glyph).length > 0) continue;
         const b = button("reaction reaction-quick", glyph, () => {
           void doReact(s, m, bar, glyph, true);
         });
@@ -1055,7 +1074,7 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
     const results = el("div", "popover-results");
     const choose = (glyph: string): void => {
       pick.remove();
-      const on = !(m.reactions?.[glyph] ?? []).includes(me);
+      const on = !reactorsOf(m.reactions, glyph).includes(me);
       void doReact(s, m, bar, glyph, on);
     };
     const renderResults = (): void => {

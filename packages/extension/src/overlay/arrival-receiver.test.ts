@@ -111,6 +111,31 @@ describe("an arrival on the looked-at tab", () => {
     expect(r.shown[0]?.more).toBe(0);
   });
 
+  test("a reaction the open thread already shows needs no card and no seen mark", async () => {
+    const reaction = { ...item("b", "m5"), because: "reaction", title: "Bea reacted with 👍" };
+    const r = rig({ shownThread: (id) => (id === "b" ? [{ msgId: "m5" }] : null) });
+    expect(await receiveArrival(r.msg({ items: [reaction], threads: 1 }), r.deps)).toEqual({
+      handled: true,
+    });
+    expect(r.seen).toEqual([]);
+    expect(r.shown).toEqual([]);
+    // Not open here: it has its card.
+    const away = rig();
+    await receiveArrival(away.msg({ items: [reaction], threads: 1 }), away.deps);
+    expect(away.shown[0]?.newest.title).toBe("Bea reacted with 👍");
+    expect(away.seen).toEqual([]);
+    // Reactions alone ask nothing of the person: the card is quiet (no breath from the bubble).
+    expect(away.shown[0]?.quiet).toBe(true);
+    // With a reply among them, it is not.
+    const mixed = rig();
+    await receiveArrival(mixed.msg({ items: [item("a", "m2"), reaction] }), mixed.deps);
+    expect(mixed.shown[0]?.quiet).toBeUndefined();
+    // Nor when more threads came than the message carried (their reasons unknown here).
+    const more = rig();
+    await receiveArrival(more.msg({ items: [reaction], threads: 2 }), more.deps);
+    expect(more.shown[0]?.quiet).toBeUndefined();
+  });
+
   test("an open thread still loading or showing an older copy is announced, never marked", async () => {
     const r = rig({ shownThread: (id) => (id === "b" ? [{ msgId: "m4" }] : null) });
     await receiveArrival(r.msg(), r.deps);

@@ -1,5 +1,6 @@
 import {
   type AdmissionCaller,
+  acceptsSpeech,
   addMessage,
   addSystemMessage,
   admitCreate,
@@ -49,6 +50,7 @@ import {
   personSpellings,
   programBytes,
   type RawRichText,
+  reactorsOf,
   runStandsAlone,
   type Token,
 } from "@onlay/protocol";
@@ -59,8 +61,11 @@ import {
   fanOut,
   fanOutPersonal,
   fanOutVariantState,
+  type NoticeWords,
   newVoicedMessage,
+  noticeWords,
   type Runtime,
+  reactionWords,
   sendNotices,
 } from "./runtime";
 
@@ -246,16 +251,25 @@ export function systemNote(rt: Runtime, s: InteractionState, text: string): Inte
   return commit(rt, { k: "int-msg", ts: now, id: s.id, msg: r.msg }, r.state);
 }
 
-/** The one post-mutation choke point: per-socket fan-out, waits, notices, push. */
+/**
+ * The one post-mutation choke point: per-socket fan-out, waits, notices, push.
+ * `told` adds notices with no Inbox entry (a reaction to someone's message);
+ * a person whose Inbox entry changed hears that instead.
+ */
 export function afterMutation(
   rt: Runtime,
   prev: InteractionState | undefined,
   next: InteractionState,
+  told?: ReadonlyMap<string, NoticeWords>,
 ): void {
   fanOut(rt, prev, next);
-  const notices = noticesOf(prev, next, rt.clock.now());
-  if (notices.size > 0) sendNotices(rt, prev, next, notices);
-  pushOnMutation(rt, prev, next, notices);
+  const notices = new Map<string, NoticeWords>();
+  for (const [personId, because] of noticesOf(prev, next, rt.clock.now()))
+    notices.set(personId, noticeWords(rt, prev, next, personId, because));
+  for (const [personId, w] of told ?? []) if (!notices.has(personId)) notices.set(personId, w);
+  if (notices.size === 0) return;
+  sendNotices(rt, next, notices);
+  pushOnMutation(rt, next, notices);
 }
 
 /**
@@ -563,22 +577,102 @@ export function reactOp(
   caller: Caller,
   id: string,
   input: { msgId: string; emoji: string; on: boolean },
-): Outcome<{ state: InteractionState }> {
+): Outcome<{ state: InteractionState; repeat?: true }> {
   const g = admit(rt, caller, "react", id);
   if (!g.ok) return g;
   // A reaction on a message that never existed (or was deleted) is refused —
   // never journal an `int-react` for a phantom target.
   const target = g.s.thread.find((m) => m.msgId === input.msgId);
   if (!target || target.deleted) return refuse("not_found", "unknown-message", "No such message.");
+  const agent = caller.class === "agent";
+  if (agent) {
+    // An agent's reaction is admitted exactly where its reply is.
+    if (target.system) return refuse("invalid", "system-note", "System notes take no reactions.");
+    if (!acceptsSpeech(g.s)) return conflict("closed", "This item is closed.");
+  }
+  // An agent's reaction is a write like its reply: held while another person's agent holds the item.
+  const held = heldRefusal(rt, caller, g.s);
+  if (held) return held;
+  // At most so many distinct emoji on one message, people's and agents' together;
+  // joining, repeating or removing one already there always works.
+  if (
+    input.on &&
+    !hasEmoji(target, input.emoji) &&
+    distinctEmoji(target) >= LIMITS.MAX_REACTION_EMOJI
+  )
+    return conflict(
+      "reaction-cap",
+      `This message already has ${LIMITS.MAX_REACTION_EMOJI} different reactions. Add one that is already there.`,
+    );
   const now = rt.clock.now();
-  const next = react(g.s, { ...input, actorId: caller.personId });
+  const next = react(
+    g.s,
+    { ...input, actorId: caller.personId, ...(agent ? { agent: true } : {}) },
+    now,
+  );
+  // A repeat of a reaction already on (or off) changes nothing, and journals nothing.
+  if (next === g.s) return { ok: true, state: g.s, repeat: true };
   const state = commit(
     rt,
-    { k: "int-react", ts: now, id, actorId: caller.personId, ...input },
+    {
+      k: "int-react",
+      ts: now,
+      id,
+      actorId: caller.personId,
+      ...input,
+      ...(agent ? { agent: true as const } : {}),
+    },
     next,
   );
-  afterMutation(rt, g.s, state);
+  afterMutation(rt, g.s, state, reactionNotice(rt, g.s, state, caller, input));
   return { ok: true, state };
+}
+
+/**
+ * Who hears of a reaction: the reacted message's author (a message their agent
+ * wrote is theirs), when it turned from off to on. A person's own reaction to
+ * their own message tells no one; their agent's does (the person did not do
+ * it), except on a message that same agent wrote for them. Never a removal or
+ * a repeat, a system note or a deleted message. The per-socket visibility
+ * filter applies when it is sent.
+ */
+function reactionNotice(
+  rt: Runtime,
+  prev: InteractionState,
+  next: InteractionState,
+  caller: Caller,
+  input: { msgId: string; emoji: string; on: boolean },
+): ReadonlyMap<string, NoticeWords> | undefined {
+  if (!input.on) return undefined;
+  const agent = caller.class === "agent";
+  const was = prev.thread.find((m) => m.msgId === input.msgId);
+  const msg = next.thread.find((m) => m.msgId === input.msgId);
+  if (!was || !msg || msg.system || msg.deleted) return undefined;
+  const own = msg.authorId === caller.personId;
+  if (own && (!agent || msg.agent === true)) return undefined;
+  const on = (m: typeof msg) =>
+    reactorsOf(agent ? m.agentReactions : m.reactions, input.emoji).includes(caller.personId);
+  if (on(was) || !on(msg)) return undefined;
+  return new Map([
+    [
+      msg.authorId,
+      reactionWords(rt, next, msg, caller.personId, input.emoji, agent ? { own } : undefined),
+    ],
+  ]);
+}
+
+type ThreadMessage = InteractionState["thread"][number];
+
+/** The emoji on a message, people's and agents' together. */
+function distinctEmoji(m: ThreadMessage): number {
+  return new Set([...Object.keys(m.reactions ?? {}), ...Object.keys(m.agentReactions ?? {})]).size;
+}
+
+/** Whether anyone (a person or an agent) already reacted with this emoji. */
+function hasEmoji(m: ThreadMessage, emoji: string): boolean {
+  return (
+    reactorsOf(m.reactions, emoji).length > 0 || reactorsOf(m.agentReactions, emoji).length > 0
+  );
 }
 
 /* ── following and seen: each person's own, never their agent's ─────── */

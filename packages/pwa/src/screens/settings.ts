@@ -643,6 +643,7 @@ function agentScreen(ctx: AppCtx): Screen {
     note(
       "Once connected, your agent works as you: it reads what you hand it, takes items, replies, and posts variants. Everything it writes carries an agent tag.",
     ),
+    note("Your agent can react to messages, for example to show it has seen an item."),
   );
   body.append(intro);
 

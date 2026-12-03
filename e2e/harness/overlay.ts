@@ -119,16 +119,18 @@ export async function commentOnBlock(
  * composer keeps the text and says it wasn't sent. The person sends it again
  * (the create's nonce makes a repeat land once).
  */
-async function sendComment(page: Page, win: Locator): Promise<void> {
+async function sendComment(_page: Page, win: Locator): Promise<void> {
   const send = win.getByRole("button", { name: "Comment", exact: true });
-  const posted = overlay(page).getByText("comment posted");
   const notSent = win.getByText("Your comment wasn't sent.", { exact: false });
+  // Posted: the composer closes (a block's Comment shows as its pin).
+  const outcome = async (): Promise<"posted" | "not sent" | null> =>
+    !(await win.isVisible()) ? "posted" : (await notSent.isVisible()) ? "not sent" : null;
   for (let attempt = 1; attempt < 5; attempt++) {
     await send.click();
-    await expect(posted.or(notSent)).toBeVisible();
-    if (await posted.isVisible()) return;
+    await expect.poll(outcome).not.toBeNull();
+    if ((await outcome()) === "posted") return;
   }
-  await expect(posted).toBeVisible();
+  await expect(win).toBeHidden();
 }
 
 /** The pin on the page for a thread of `kind` ("Comment", "Edit"). */

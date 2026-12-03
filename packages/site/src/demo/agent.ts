@@ -71,6 +71,9 @@ export function createAgent(deps: AgentDeps): DemoAgent {
     later(takeMs, () => {
       if (store.get(id)?.agentWork !== "pending") return;
       store.take(id);
+      // Seen: 👀 on the message that asked, as the agent's own reaction.
+      const asked = store.get(id)?.thread[0];
+      if (asked) store.agentReact(id, asked.id, "👀");
       later(workMs, () => answer(id, why));
     });
   });

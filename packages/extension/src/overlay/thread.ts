@@ -7,9 +7,9 @@
 // control (the control answers, never the thread); for a change it shows the
 // implementation state. The panel is a pure view — it re-renders from the
 // latest snapshot.
-import { previewFirstLine, type RawThreadMsg } from "@onlay/protocol";
+import { previewFirstLine, type RawThreadMsg, reactorsOf } from "@onlay/protocol";
 import { sameRevision } from "@onlay/render/mentions";
-import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
+import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { getPrefs, patchPrefs } from "../prefs";
 import { anchorLabel } from "./anchors";
 import type { App, InteractionSnap as Snapshot } from "./app";
@@ -24,7 +24,7 @@ import {
   copyAndRemember,
   itemText,
 } from "./copy-agent";
-import { agentTag, avatar, el, icon, microLabel, scaled } from "./dom";
+import { agentChip, agentTag, avatar, el, icon, microLabel, scaled } from "./dom";
 import {
   clearDraftIfUnchanged,
   draftRevision,
@@ -124,7 +124,10 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
   const follow = el("button", "btn ghost sm follow-btn") as HTMLButtonElement;
   follow.type = "button";
   follow.style.display = "none";
-  head.append(title, reanchor, freshLook, copyAgent, follow, share, close);
+  // Whole buttons, never broken: they move to a line of their own when the panel is narrow.
+  const tools = el("div", "card-tools");
+  tools.append(reanchor, freshLook, copyAgent, follow, share, close);
+  head.append(title, tools);
   follow.addEventListener("click", (e) => {
     if (!e.isTrusted || currentId === null || !deps.follow || follow.disabled) return;
     const s = app.byId(currentId);
@@ -343,7 +346,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
           if (res.ok) return;
           undo();
           render();
-          app.toast("reaction not sent");
+          app.toast("reaction not sent", undefined, "problem");
         });
     };
     const popIfPending = (node: HTMLElement, emoji: string): void => {
@@ -364,12 +367,17 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
       });
       wrap.appendChild(chip);
     }
+    // An agent's reaction: a chip of its own, marked; a click toggles the person's own.
+    for (const c of agentReactionChips(m, self, (id) => app.person(id, s.spaceId).name)) {
+      const mine = self !== null && reactorsOf(m.reactions, c.emoji).includes(self);
+      wrap.appendChild(agentChip(c, () => toggle(c.emoji, !mine)));
+    }
     // Quick-add offers only emojis that don't have a chip yet: an existing
     // reaction is joined/left by clicking ITS chip (highlight, never a
     // duplicate affordance — F-050).
     const bar = el("div", "react-bar");
     for (const emoji of REACTIONS) {
-      if ((m.reactions?.[emoji]?.length ?? 0) > 0) continue;
+      if (reactorsOf(m.reactions, emoji).length > 0) continue;
       const b = el("button", "react", emoji);
       b.title = "react — counts as seen";
       popIfPending(b, emoji);

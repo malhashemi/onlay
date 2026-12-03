@@ -1,10 +1,11 @@
-import type { InteractionState, needsActor } from "@onlay/kernel";
+import type { InteractionState } from "@onlay/kernel";
 import { ARRIVAL_BODY_MAX, arrivalFallbackBody, previewFirstLine } from "@onlay/protocol";
 import type { PushSubscriptionRow } from "./push-store";
 import {
   canSee,
+  type Notice,
   type NoticeWords,
-  noticeWords,
+  noticeFor,
   type Runtime,
   revokedHere,
   storedAccess,
@@ -13,17 +14,16 @@ import { pushTopicOf, sendWebPush, type VapidKeys } from "./webpush";
 
 /**
  * Web Push triggering — server-authoritative and the same rule as the
- * extension's `notify` frames: a push goes to exactly the people whose
- * needs-you entry for the thread this mutation made appear or change reason
- * (`noticesOf`), never the writer of a new message. The diff is between the
- * state before and after the one mutation, so it needs no memory that
- * eviction could lose. A subscriber only hears about interactions their
+ * extension's `notify` frames: a push goes to exactly the people this
+ * mutation tells, in the same words (`afterMutation`: those whose needs-you
+ * entry for the thread appeared or changed reason, and the author of a
+ * message someone reacted to), never the writer of a new message. The diff is
+ * between the state before and after the one mutation, so it needs no memory
+ * that eviction could lose. A subscriber only hears about interactions their
  * access shows.
  */
 
 const PUSH_TTL_SECONDS = 24 * 3600;
-
-type Because = NonNullable<ReturnType<typeof needsActor>>;
 
 /** The encrypted payload the web app's service worker shows. */
 interface PushPayload {
@@ -90,10 +90,9 @@ const PUSH_ACCESS_MAX_AGE_MS = 30 * 86_400_000;
 
 export function pushOnMutation(
   rt: Runtime,
-  prev: InteractionState | undefined,
   next: InteractionState,
-  /** The people this mutation tells (`noticesOf`: their needs-you entry appeared or changed), with why. */
-  notices: ReadonlyMap<string, Because>,
+  /** The people this mutation tells, each with their notice's words. */
+  notices: ReadonlyMap<string, NoticeWords>,
 ): void {
   const vapid = vapidKeysOf(rt);
   if (!vapid) return; // push is off in this deployment
@@ -127,12 +126,28 @@ export function pushOnMutation(
     }
     const current = storedAccess(rt, row.personId)?.access ?? null;
     if (current === null || !canSee(current, next.id)) continue;
-    const because = notices.get(row.personId);
-    if (!because) continue;
-    const words = noticeWords(rt, prev, next, row.personId, because);
-    const delivery = deliver(rt, vapid, row, next, words);
+    const words = notices.get(row.personId);
+    if (!words) continue;
+    const delivery = deliver(rt, vapid, row, next, noticeFor(rt, words, current, row.personId));
     rt.deps.waitUntil?.(delivery);
   }
+}
+
+/**
+ * Still to be posted, right before the POST: the subscription is the one it
+ * was queued from, its credential still counts, and its person still sees
+ * the thread.
+ */
+export function pushStillDue(
+  rt: Runtime,
+  row: PushSubscriptionRow,
+  interactionId: string,
+): boolean {
+  const stored = rt.pushStore.listAll().find((r) => r.credentialId === row.credentialId);
+  if (stored?.subscription.endpoint !== row.subscription.endpoint) return false;
+  if (revokedHere(rt, row.personId, row.credentialId, row.credentialGeneration)) return false;
+  const access = storedAccess(rt, row.personId)?.access ?? null;
+  return access !== null && canSee(access, interactionId);
 }
 
 async function deliver(
@@ -140,7 +155,7 @@ async function deliver(
   vapid: VapidKeys,
   row: PushSubscriptionRow,
   s: InteractionState,
-  words: NoticeWords,
+  words: Notice,
 ): Promise<void> {
   // A notification is a preview: its first line, each fenced block reduced to its code, before the cut.
   const preview = previewFirstLine(words.body);
@@ -167,8 +182,13 @@ async function deliver(
         ttlSeconds: PUSH_TTL_SECONDS,
         now: rt.clock.now(),
         ...(rt.deps.fetch ? { fetch: rt.deps.fetch } : {}),
+        stillDue: () => pushStillDue(rt, row, s.id),
       },
     );
+    if (status === 0) {
+      rt.log("push-withdrawn", { credentialId: row.credentialId, interactionId: s.id });
+      return;
+    }
     if (status === 404 || status === 410) {
       // The push service says this subscription is gone — drop it, but only
       // while the stored row still carries the endpoint that failed.

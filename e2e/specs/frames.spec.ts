@@ -108,7 +108,8 @@ async function commentInFrame(page: Page, selector: string, parts: Part[]): Prom
   await expect(win).toBeVisible();
   await typeParts(page, win.getByRole("textbox"), parts);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(win).toBeHidden();
 }
 
 test("a comment on a block inside another site's frame: pin in the frame, thread in the top frame, the shared page in the Inbox", async ({
@@ -357,7 +358,7 @@ test("the Edit page tray rewrites text inside the frame and sends one Edit bound
   await expect(tray).toContainText("Edit set · 1");
   await expect(tray).toContainText("localhost");
   await tray.getByRole("button", { name: "Send edits" }).click();
-  await expect(overlay(page).getByText("Edits sent.")).toBeVisible();
+  // Kept edits stay on the page: the tray closing is all there is to say.
   await expect(tray).toBeHidden();
 
   // One Edit, bound to the frame's own address, with the page the person shares beside it.
@@ -816,7 +817,7 @@ test("a look is dropped when the embedding page draws over the block, and when t
   await expect(win).toBeVisible();
   await typeParts(noticed, win.getByRole("textbox"), [{ mention: "agent" }, " under the notice"]);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(noticed).getByText("comment posted")).toBeVisible();
+  await expect(win).toBeHidden();
   const noticeRef = await refFor(agent, "under the notice");
   const covered = await lookRoles(web, noticeRef);
   expect(covered).toContain("document");
@@ -882,7 +883,8 @@ test("a block in a blank frame of the frame's page is picked, pinned and opened 
   await expect(win).toBeVisible();
   await typeParts(page, win.getByRole("textbox"), ["Inside the blank frame."]);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(win).toBeHidden();
   // Pinned by the content page, the owner of the blank frame's blocks.
   await expect(framePins(page)).toHaveCount(1);
   await page.reload();
@@ -930,7 +932,7 @@ test("a block whose anchor is lost inside the frame shows as lost and is re-anch
 
   // A click in the top frame picks nothing; the hint says what to do.
   await page.locator("#notice").click();
-  await expect(overlay(page).locator(".toast")).toHaveText(
+  await expect(overlay(page).locator(".notice")).toHaveText(
     "Pick a new block to re-anchor (Esc to cancel)",
   );
   await expect(framePins(page)).toHaveCount(0);
@@ -1078,7 +1080,7 @@ test("Copy for agent on the shell copies the round of the frame's page (A-2)", a
   await commentInFrame(page, "#goal-text", [{ mention: "agent" }, " check the goal"]);
   await expect(framePins(page)).toHaveCount(1);
   await runCommand(page, "Copy for agent");
-  await expect(overlay(page).locator(".toast")).toHaveText(
+  await expect(overlay(page).locator(".notice")).toHaveText(
     "Copied. Paste it into your agent's session.",
   );
   const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -1116,7 +1118,6 @@ test("blocks inside a srcdoc frame and a blank frame of the page are picked, pin
     await expect(win).toBeVisible();
     await typeParts(page, win.getByRole("textbox"), [words]);
     await win.getByRole("button", { name: "Comment", exact: true }).click();
-    await expect(overlay(page).getByText("comment posted")).toBeVisible();
     await expect(win).toBeHidden();
   }
   // The page pins both, over their frames.
@@ -1451,7 +1452,8 @@ test("a block in a blank frame its page fills after load gets its pin when it ap
   await expect(win).toBeVisible();
   await typeParts(page, win.getByRole("textbox"), ["Filled in after the page loaded."]);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(win).toBeHidden();
   await expect(pins(page)).toHaveCount(1);
   // After a reload the snapshot lands before the frame is filled; the pin
   // follows the block once it is there, with nothing else on the page moving.
@@ -1484,7 +1486,8 @@ test("a look of a block inside a srcdoc frame of the page is its own document, w
   await expect(win).toBeVisible();
   await typeParts(page, win.getByRole("textbox"), [{ mention: "agent" }, " look in the srcdoc"]);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(win).toBeHidden();
 
   const ref = await refFor(agent, "look in the srcdoc");
   const roles = await lookRoles(web, ref);
@@ -1521,7 +1524,7 @@ test("a block inside a sandboxed frame is not pickable, and the pick says why (A
   await expect(sandboxed.locator("#sandboxed-text")).toBeVisible();
   await runCommand(page, "Comment on block");
   await sandboxed.locator("#sandboxed-text").hover();
-  await expect(overlay(page).locator(".toast")).toHaveText(
+  await expect(overlay(page).locator(".notice")).toHaveText(
     "This block is in a sandboxed frame. Onlay can't anchor to it.",
   );
   await sandboxed.locator("#sandboxed-text").click();
@@ -1567,7 +1570,8 @@ async function commentScaled(page: Page, selector: string, scale: number, parts:
   await expect(win).toBeVisible();
   await typeParts(page, win.getByRole("textbox"), parts);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(win).toBeHidden();
 }
 
 /** A person with the capture grant, their web app and their agent. */
@@ -1606,7 +1610,8 @@ test("a block scrolled out of view inside the frame gets a look cropped to it, a
   await page.evaluate(() => window.scrollTo(0, 0));
   expect(await scrolls(page)).toEqual([0, 0]);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(win).toBeHidden();
 
   const ref = await refFor(agent, "look far down");
   const look = await firstLook(web, ref);
@@ -1639,7 +1644,8 @@ test("a block scrolled out of view inside the frame gets a look cropped to it, a
   await page.evaluate(() => window.scrollTo(0, 0));
   expect(await paneTop()).toBe(0);
   await paneWin.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted").last()).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(paneWin).toBeHidden();
   const paneRef = await refFor(agent, "look in the pane");
   const paneLook = await firstLook(web, paneRef);
   expect(paneLook.parts.map((p) => p.role)).toContain("witness");
@@ -1672,7 +1678,8 @@ test("a block taller than the frame's view gets a whole look in tiles (L-1)", as
   await typeParts(page, win.getByRole("textbox"), [{ mention: "agent" }, " the whole tall block"]);
   const before = await scrolls(page);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(win).toBeHidden();
 
   const ref = await refFor(agent, "the whole tall block");
   const look = await firstLook(web, ref);
@@ -1767,7 +1774,8 @@ test("a tall block whose text changes between tiles keeps no screenshot, and say
   await expect(win).toBeVisible();
   await typeParts(page, win.getByRole("textbox"), [{ mention: "agent" }, " the live table"]);
   await win.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(overlay(page).getByText("comment posted")).toBeVisible();
+  // Sent: the composer closes (the block's pin says the rest).
+  await expect(win).toBeHidden();
 
   const ref = await refFor(agent, "the live table");
   const look = await firstLook(web, ref);

@@ -219,7 +219,7 @@ export function privacyPage(): Page {
 <h2>What Onlay stores</h2>
 <ul>
 <li>Your account: your email address, your name, and your profile picture: the one from your sign-in provider, or one you choose.</li>
-<li>What you write: messages, replies, reactions, and edits in threads, and who wrote them. Messages an agent writes for you are marked as written by an agent.</li>
+<li>What you write: messages, replies, reactions, and edits in threads, and who wrote them. Messages an agent writes and reactions it makes for you are marked as an agent's.</li>
 <li>Following threads: for each thread, the last message you have seen and whether you follow it, so new replies in followed threads clear from your Inbox once you have read them. Both are removed when you leave a space or delete your account.</li>
 <li>Page content you attach to a thread: the markup of the block or page a thread is about, and screenshots of it.</li>
 <li>Files you attach to a thread.</li>

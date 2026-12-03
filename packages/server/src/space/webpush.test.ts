@@ -152,6 +152,26 @@ describe("sendWebPush", () => {
     expect(seen?.init.redirect).toBe("manual");
   });
 
+  test("checked again once encrypted and signed: no longer due, nothing is posted", async () => {
+    const order: string[] = [];
+    const status = await sendWebPush(target, new TextEncoder().encode("{}"), {
+      vapid: await generateVapidKeys(),
+      topic: "t",
+      ttlSeconds: 60,
+      now: 1,
+      stillDue: () => {
+        order.push("checked");
+        return false;
+      },
+      fetch: async () => {
+        order.push("posted");
+        return new Response(null, { status: 201 });
+      },
+    });
+    expect(status).toBe(0);
+    expect(order).toEqual(["checked"]);
+  });
+
   test("a redirecting push service is refused, never followed", async () => {
     await expect(
       sendWebPush(target, new TextEncoder().encode("{}"), {

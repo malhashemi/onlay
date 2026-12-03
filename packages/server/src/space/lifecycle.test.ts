@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { LIMITS } from "@onlay/protocol";
+import { pushStillDue } from "./push";
 import { ADA, BEA, framesOf, GUS, guest, makeHarness, member, PAGE } from "./testing/harness";
 import { decryptAes128Gcm, makeUaKeys } from "./testing/webpush-receiver";
 
@@ -244,5 +245,37 @@ describe("web push", () => {
     expect(payload.url).toBe(`/app/#/t/s_aaaaaaaaaaaaaaaaaaaa/${id}`);
     const config = await h.request(web, "GET", "/push/config");
     expect(config.body.vapidPublicKey).toMatch(/^B[A-Za-z0-9_-]{86}$/);
+  });
+
+  test("right before the POST a push is checked again: access, subscription and credential", async () => {
+    const h = makeHarness({ allowHttpPush: true });
+    const created = await h.request(member(ADA), "POST", "/interaction", comment("hello"));
+    const id = created.body.interactionId as string;
+    const ua = makeUaKeys();
+    const web = guest(GUS, [id], "interaction");
+    await h.request(web, "POST", "/push/subscribe", {
+      endpoint: "https://fcm.googleapis.com/fcm/send/gus",
+      keys: { p256dh: ua.p256dh, auth: ua.auth },
+    });
+    const rt = h.space.runtime;
+    const row = rt.pushStore.listAll().find((r) => r.personId === GUS);
+    if (!row) throw new Error("no subscription");
+    expect(pushStillDue(rt, row, id)).toBe(true);
+    // The share goes while the push is being encrypted and signed.
+    await h.internal("POST", "/internal/access-changed", { personId: GUS, access: null }, 1);
+    expect(pushStillDue(rt, row, id)).toBe(false);
+    // A subscription gone, or replaced by another endpoint, is not posted to either.
+    const h2 = makeHarness({ allowHttpPush: true });
+    const id2 = (await h2.request(member(ADA), "POST", "/interaction", comment("hello"))).body
+      .interactionId as string;
+    await h2.request(member(ADA, "interaction"), "POST", "/push/subscribe", {
+      endpoint: "https://fcm.googleapis.com/fcm/send/ada",
+      keys: { p256dh: ua.p256dh, auth: ua.auth },
+    });
+    const ada = h2.space.runtime.pushStore.listAll()[0];
+    if (!ada) throw new Error("no subscription");
+    expect(pushStillDue(h2.space.runtime, ada, id2)).toBe(true);
+    h2.space.runtime.pushStore.remove(ada.credentialId);
+    expect(pushStillDue(h2.space.runtime, ada, id2)).toBe(false);
   });
 });

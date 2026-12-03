@@ -5,6 +5,7 @@ import {
   type MutationProgram,
   personSpellings,
   type RawThreadMsg,
+  reactorsOf,
   runStandsAlone,
   type Token,
   type UntrustedText,
@@ -395,7 +396,37 @@ export function renderMessage(m: RawThreadMsg, opts: ThreadRenderOptions, ownLin
     opts.aliasOf ?? (() => undefined),
     f,
     m.deleted,
-  )}`;
+  )}${reactionsLine(m, opts, f)}`;
+}
+
+/** How many emoji, and names under each, a message's reactions line lists. */
+const MAX_REACTION_EMOJI = 10;
+const MAX_REACTORS = 10;
+
+/**
+ * Who reacted to a message with what, on a line of its own under it: each
+ * emoji with the people who reacted, then the people whose agent did, marked
+ * `(agent)`. The emoji and the names are other people's text, so they are
+ * framed like any foreign value; onlay's own words stay bare.
+ */
+function reactionsLine(m: RawThreadMsg, opts: ThreadRenderOptions, f: Fields): string {
+  if (m.deleted) return "";
+  const people = m.reactions ?? {};
+  const agents = m.agentReactions ?? {};
+  const emoji = [...new Set([...Object.keys(people), ...Object.keys(agents)])];
+  if (emoji.length === 0) return "";
+  const name = (id: string) => f.foreign(opts.nameOf(id), LIMITS.MAX_ACTOR_NAME);
+  const groups = emoji.slice(0, MAX_REACTION_EMOJI).map((e) => {
+    const who = [
+      ...reactorsOf(people, e).map(name),
+      ...reactorsOf(agents, e).map((id) => `${name(id)} (agent)`),
+    ];
+    const shown = who.slice(0, MAX_REACTORS).join(", ");
+    const more = who.length > MAX_REACTORS ? ` and ${who.length - MAX_REACTORS} more` : "";
+    return `${f.foreign(e, LIMITS.MAX_EMOJI)} ${shown}${more}`;
+  });
+  const rest = emoji.length - MAX_REACTION_EMOJI;
+  return `\n  reactions: ${groups.join("; ")}${rest > 0 ? `; and ${rest} more` : ""}`;
 }
 
 /**

@@ -93,15 +93,16 @@ describe("mutation", () => {
     }
   });
 
-  test("an agent writes as an agent; a guest's agent only replies where shared", () => {
+  test("an agent writes as an agent; a guest's agent only replies and reacts where shared", () => {
     expect(allowed(as("agent", member))).toEqual([
       "reply",
+      "react",
       "post-variants",
       "agent-state",
       "take",
       "release",
     ]);
-    expect(allowed(as("agent", guest))).toEqual(["reply"]);
+    expect(allowed(as("agent", guest))).toEqual(["reply", "react"]);
     expect(admitMutation(as("agent", guest), "reply", OTHER)).toMatchObject({ code: "not_found" });
   });
 

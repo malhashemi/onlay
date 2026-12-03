@@ -134,6 +134,7 @@ export const LIMITS = {
   /** Typed @actor/#anchor tokens riding one thread message. */
   MAX_TOKENS_PER_MSG: 32,
   MAX_EMOJI: 8, // one emoji reaction key (grapheme clusters are wide)
+  MAX_REACTION_EMOJI: 32, // distinct emoji on one message, people's and agents' together
   /** Per-interaction thread growth guard. */
   MAX_THREAD_MSGS: 500,
   /** Prior thread messages included with an agent wake for orientation. */

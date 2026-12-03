@@ -651,7 +651,8 @@ export function createVariantController(app: App, deps: VariantControllerDeps): 
         ...payload,
       })
       .then((res) => {
-        if (!res.ok) app.toast(`${type} not sent: ${res.error ?? "no response"}`);
+        if (!res.ok)
+          app.toast(`${type} not sent: ${res.error ?? "no response"}`, undefined, "problem");
       });
   }
 
@@ -1316,7 +1317,7 @@ export function createVariantController(app: App, deps: VariantControllerDeps): 
     // A body reduced to fit is not the whole page either: the agent is told it was cut.
     const cut = page.truncated || page.reduced !== undefined;
     void uploadPage(spaceId, changeId, page.html, cut).then((ok) => {
-      if (!ok) app.toast(VARIANT_COPY.pageNotSent);
+      if (!ok) app.toast(VARIANT_COPY.pageNotSent, undefined, "problem");
     });
   }
 
@@ -1783,9 +1784,15 @@ export function createVariantController(app: App, deps: VariantControllerDeps): 
       for (const v of views.values()) renderState(v);
     },
     onVariantReceipt(msg) {
-      if (msg.ok) app.toast(`variant ${msg.kind} ✓`);
-      else if (msg.reason === "variant-changed") app.toast(VARIANT_COPY.pickChanged);
-      else app.toast(`variant ${msg.kind} rejected: ${msg.reason ?? "unknown"}`);
+      // A landed pick, discard or comment shows in the panel itself.
+      if (msg.ok) return;
+      app.toast(
+        msg.reason === "variant-changed"
+          ? VARIANT_COPY.pickChanged
+          : `variant ${msg.kind} rejected: ${msg.reason ?? "unknown"}`,
+        undefined,
+        "problem",
+      );
     },
     sync,
     settle() {

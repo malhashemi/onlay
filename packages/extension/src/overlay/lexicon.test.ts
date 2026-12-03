@@ -287,6 +287,55 @@ describe("change composer copy", () => {
   });
 });
 
+/* ── what a send says: nothing where its result shows at once ── */
+
+describe("a send whose result is on screen says nothing", () => {
+  const send = async (node: HTMLElement, text: string) => {
+    document.body.appendChild(node);
+    const editor = node.querySelector("[data-placeholder]") as HTMLElement;
+    editor.textContent = text;
+    (node.querySelector(".btn.primary") as HTMLElement).dispatchEvent(trustedClick());
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  const block = { level: "element", selector: "#hero h1" } as const;
+
+  test("a block's Comment shows as its pin; one on the page is said", async () => {
+    const { app, toasts } = makeApp();
+    (app as { createInteraction: unknown }).createInteraction = () =>
+      Promise.resolve({ ok: true, interactionId: "i1" });
+    app.setCurrentSpace("s_aaaaaaaaaaaaaaaaaaaa");
+    let done = 0;
+    await send(
+      commentComposer(app, block, () => {
+        done++;
+      }),
+      "tighter",
+    );
+    expect(done).toBe(1);
+    expect(toasts).toEqual([]);
+    await send(
+      commentComposer(app, { level: "page" }, () => {
+        done++;
+      }),
+      "whole page",
+    );
+    expect(done).toBe(2);
+    expect(toasts).toEqual(["comment posted"]);
+  });
+
+  test("a block's Edit says it in the composer, never in a notice", async () => {
+    const { app, toasts } = makeApp();
+    (app as { createInteraction: unknown }).createInteraction = () =>
+      Promise.resolve({ ok: true, interactionId: "i2" });
+    const node = changeComposer(app, block, () => {}, {
+      startVariants: async () => ({ ok: true }),
+    });
+    await send(node, "shorter heading");
+    expect(node.textContent).toContain(EDIT_SENT_COPY.sent);
+    expect(toasts).toEqual([]);
+  });
+});
+
 /* ── change composer keys (§7 — Enter sends, same as the comment composer) ── */
 
 function trustedClick(): Event {

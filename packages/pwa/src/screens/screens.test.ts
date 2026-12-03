@@ -204,6 +204,66 @@ describe("thread", () => {
     screen.dispose?.();
   });
 
+  test("an agent's reaction is a marked chip of its own; a click toggles the person's own", async () => {
+    const reacted: RawInteractionSnapshot = {
+      ...SNAP,
+      thread: [
+        {
+          msgId: "m1",
+          authorId: BOB,
+          body: { text: "Can you tighten this?" },
+          ts: 1,
+          reactions: { "👀": [ME] },
+          agentReactions: { "👀": [ME], "✅": [BOB] },
+        },
+      ],
+    } as RawInteractionSnapshot;
+    const posts: unknown[] = [];
+    const server: Responder = (method, path, body) => {
+      if (method === "GET" && path === `/s/${S}/interaction/${IID}`)
+        return [200, { interaction: reacted }];
+      if (method === "POST" && path.endsWith("/react")) {
+        posts.push(body);
+        return [200, { ok: true }];
+      }
+      return threadServer()(method, path, undefined);
+    };
+    const { screen } = mount(meWith("member"), server, (ctx) => threadScreen(ctx, S, IID));
+    await settleUntil(() => screen.node.querySelector(".reaction-agent") !== null);
+    const chips = [...screen.node.querySelectorAll(".reaction.reaction-agent")] as HTMLElement[];
+    expect(chips.map((c) => [c.title, c.getAttribute("aria-label")])).toEqual([
+      ["Your agent", "Your agent reacted with 👀"],
+      ["Bob's agent", "Bob's agent reacted with ✅"],
+    ]);
+    for (const c of chips)
+      expect(c.querySelector(".reaction-agent-tag")?.textContent).toBe("agent");
+    // The person's own 👀 counts only people.
+    const own = screen.node.querySelector(".reaction.on:not(.reaction-agent)");
+    expect(own?.textContent).toBe("👀 1");
+    const click = new (win as Window).MouseEvent("click", { bubbles: true });
+    Object.defineProperty(click, "isTrusted", { value: true });
+    chips[1]?.dispatchEvent(click as unknown as Event);
+    await settleUntil(() => posts.length > 0);
+    expect(posts[0]).toMatchObject({ msgId: "m1", emoji: "✅", on: true });
+    screen.dispose?.();
+  });
+
+  test("the header's space name gives way, its full text in the tooltip", async () => {
+    const me = meWith("member");
+    me.spaces.push({
+      id: "s_tttttttttttttttttttt",
+      kind: "workspace",
+      name: "other",
+      role: "member",
+    });
+    const { screen } = mount(me, threadServer(), (ctx) => threadScreen(ctx, S, IID));
+    await settleUntil(() => screen.node.querySelector(".who-line") !== null);
+    const space = screen.node.querySelector(".who-line .who-space") as HTMLElement | null;
+    expect(space?.textContent).toBe("acme");
+    expect(space?.title).toBe("acme");
+    screen.dispose?.();
+  });
+
   test("an agent-written message is not offered for editing", async () => {
     const { screen } = mount(meWith("member"), threadServer(), (ctx) => threadScreen(ctx, S, IID));
     await settle();
@@ -252,6 +312,20 @@ describe("settings", () => {
       (ctx) => settingsScreen(ctx, "index"),
     );
     expect(admin.screen.node.textContent).toContain("Server");
+  });
+
+  test("the Agent page says an agent can react, right after what it does as you", () => {
+    const { screen } = mount(
+      meWith("member"),
+      () => [404, {}],
+      (ctx) => settingsScreen(ctx, "agent"),
+    );
+    const notes = [...screen.node.querySelectorAll("p")].map((p) => p.textContent ?? "");
+    const at = notes.findIndex((t) => t.startsWith("Once connected, your agent works as you"));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(notes[at + 1]).toBe(
+      "Your agent can react to messages, for example to show it has seen an item.",
+    );
   });
 
   test("Settings links to the extension's install page", () => {

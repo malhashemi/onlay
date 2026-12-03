@@ -38,7 +38,19 @@ creating an Edit (Direct or Variants), or by picking a variant on a page whose
 source is known; that sets the interaction's **agent work** to pending. It is
 **taken** by an agent's `take` (a 10-minute lease, renewed by each write of the
 holder) and **answered** by an agent's reply, variants or state change; an
-expired lease reads as pending. The requester's own agent may take an item; a
+expired lease reads as pending. An agent's reaction (MCP `react`) is its own
+act, kept apart from its person's (`agentReactions` on the message, the
+people whose agent reacted, additive on the wire; `int-react` journals
+`agent: true`): it says "seen", never "done", so it answers no agent work
+(it only renews the holder's lease), pays no share debt, clears no mention or
+new reply, marks nothing seen and follows nothing; a person and their agent
+may both hold one emoji, and a click on an agent's chip toggles the person's
+own. Every reaction lookup is an own-property lookup (`reactorsOf`,
+`@onlay/protocol`), so a key such as `toString` is only the text it is, and
+a message holds at most `LIMITS.MAX_REACTION_EMOJI` (32) distinct emoji,
+people's and agents' together (`conflict`/`reaction-cap`; joining, repeating
+or removing one already there always works). `read` shows each message's reactions, an agent's marked `(agent)`. The
+requester's own agent may take an item; a
 teammate's agent only with `onBehalf: true`, when its person asked. While a
 lease holds, another person's agent cannot write to the item at all (`held`).
 An agent may set an Edit's state only when the Edit's source is known
@@ -53,6 +65,11 @@ pending work; `needs_you`; filters `space`, `url`, `origin`, `repo`; at most 40
 per list, and `after: <ref>` continues a list) · `read` (`before: <msgId>`
 pages back through a long thread) · `read_markup` (`selector`, `offset`,
 `limit` ≤ 20,000 chars) · `look` · `take` / `release` · `reply` ·
+`react` (`msgId` as `read` shows it, an emoji bounded like a person's,
+`on`; the agent's own reaction, admitted exactly where its `reply` is (not
+on a dropped or superseded item, `closed`), never on a system note
+(`invalid`/`system-note`), held and rate-counted like a `reply`; a repeat
+changes nothing and says so; the plugin reads an item before it reacts) ·
 `post_variants` (mutation programs, validated per op against the rule the
 engine applies on every page, `staticOpRefusal` in `@onlay/protocol`
 `program-rules.ts`; `reviseVariantId`; `clientId`) ·
@@ -112,11 +129,38 @@ again with nothing seen. A
 `arrivalHeadline`, `@onlay/protocol` `arrival.ts`, with an `eventId` naming
 the journal event that caused it) goes out exactly when a person's needs-you entry for the
 thread appears or changes reason (`needsYouReason`, the Inbox's own rule),
-carrying that reason; never to the writer of a new message.
+carrying that reason; never to the writer of a new message. One stated
+exception: a **reaction** to a person's message (one their agent wrote counts
+as theirs) is a notice with no Inbox entry (`because: "reaction"`, "{name}
+reacted with {emoji}", the reacted message's first line, `msgId` that
+message, `fromActorId` the person who reacted, `eventId` the same for the
+same reactor, message and emoji, the reactor only as a digest, so turning one
+off and on again is said once by the extension; web push, which keeps no
+such memory, sends it again): it adds no needs-you row, moves no count, lights no ring and
+the launcher does not breathe for it. It goes only to the author, only when
+another person turns a reaction from off to on (never for one's own, a
+removal, a repeat, or a system or deleted message), on the sockets and push
+subscriptions that may see the thread now, followed or not; an agent hears
+nothing of reactions. An agent's reaction is told the same way, worded as
+the agent's ("Your agent reacted with {emoji}" to its own person, "{name}'s
+agent reacted with {emoji}" to anyone else, `agent: true`, a key of its own),
+and to its own person too, except on a message that same agent wrote for
+them. An older extension shows it as an arrival by its title.
+In a tab whose open thread already shows that message it needs no card and
+marks nothing seen. Every notice is worded for its reader (`noticeFor`): it
+names the person who acted, and carries their id (so a face), only when the
+reader's own directory in that space shows them (`visiblePeople`, the
+directory route's rule: a member sees members and current share holders, a
+guest the people of their shared threads); otherwise it says "Someone"
+(`ARRIVAL_STAND_IN`, the stand-in the thread draws) with no id. Web push
+is checked again right before its POST (`pushStillDue`: the same
+subscription, its credential still counting, its person still seeing the
+thread), after the message is encrypted and signed.
 Both clients show each reason as an icon named by its words
 (`reasonMark`, `@onlay/render` `interaction-view.ts`: `@` mentioned you, an
 envelope new reply, a robot head agent answered, share shared with you, a
-check ready to verify, an hourglass waiting on you). The extension badge is the
+check ready to verify, an hourglass waiting on you, a smile with a plus a new
+reaction). The extension badge is the
 sum of each space's needs-you, and so is the launcher's count; the
 popup is a mini Inbox; the command bar's Inbox mode orders on this page (the
 address of any frame of the tab) → unanchored → elsewhere → recent. A pending or taken item waits on its agent; an
@@ -295,7 +339,8 @@ packages and skips the rest.
 protocol → (nothing)           @onlay/protocol   zod/mini schemas: interactions, frames, edge + MCP payloads, the caller header, LIMITS, UntrustedText, the fence grammar
 kernel   → protocol            @onlay/kernel     PURE reducers: gate, session, interaction state machines, admission, agent work, kept, attention, codecs
 render   → protocol            @onlay/render     portable renderer + preview engine + interaction view-model + code block + the composer card's placement
-                                                 (floating-card) + the space field (space-select) + people search, shared verbatim by extension and web app;
+                                                 (floating-card) + where the arrival card and the notice rise out of the launcher (arrival-place)
+                                                 + the space field (space-select) + people search, shared verbatim by extension and web app;
                                                  `highlight.ts` (Shiki) only for the extension's service worker and the web app's lazy chunk
 server   → kernel, protocol    @onlay/server     the Worker: src/edge (the host split, sign-in, caller, /api, routing, rate limits, /app, and the site's / and /site/* (the landing page), /install, /privacy, /download), src/directory (D1, the outbox),
                                                  src/space (portable space runtime over Db/Sockets/Clock ports), src/space-do.ts, src/mcp, migrations/
@@ -826,7 +871,9 @@ every later request, upgrade and control except a repeated purge is
   on a mounted, visible overlay, or every arrival was seen: one whose open,
   visible thread already shows that message is marked seen through it, and
   announced after all if the mark fails. Arrivals within 300 ms are one card
-  (the newest of each thread, at most 50, and how many). An arrival's key is
+  (the newest of each thread, at most 50, and how many; within a thread an
+  ordinary arrival stands for it, a reaction only when nothing else came for
+  it, on the card and in the notification alike). An arrival's key is
   its thread and `eventId`, and is recorded as announced only once a card or
   a notification was; a notification for several threads opens the Inbox.
   Sign-out and a new sign-in clear outstanding notifications. The card
@@ -834,6 +881,32 @@ every later request, upgrade and control except a repeated purge is
   takes focus, speaks once through a polite live region, stays 8 s (paused
   while pointed at or focused), Escape inside dismisses, trusted events only,
   not draggable; the content script never reads `chrome.storage.session`.
+  Where it goes is one rule (`placeArrival`, `@onlay/render` `arrival-place.ts`):
+  above the launcher when it fits, else below (a launcher dragged to the top
+  opens it underneath), else beside (a side only when it has room), wholly
+  on screen and moving into place out of it; on a small viewport the same
+  sides with no gaps, and it covers the launcher only when no spot clear of
+  it exists.
+- **One notice for everything else the overlay tells the person**
+  (`overlay/notice.ts`, `toast(text, ms?, "problem"?)`): only what has no
+  other place on screen (an error, a hint for a mode just entered, a slow
+  act's progress or end, a copy to the clipboard). A confirmation whose result
+  shows at once (a block's pin, a thread, a panel, the composer's own sent
+  note, kept edits staying on the page) says nothing. It is the arrival card's
+  look (surface, border, radius, shadow, sans type), one line that may wrap,
+  no buttons, no face; a problem carries the danger rule on its edge. It is
+  placed by the same rule beside the launcher (`placeNotice`), on the card's
+  far side while a card is up and never over it: when no place clears the
+  card it waits, said but undrawn, until the card goes. Its time runs only
+  while it is shown. It is said once through a polite live region, never focused,
+  `pointer-events: none`, gone after 4 s (8 s where asked). Every frame
+  places its own notice again when its window changes size, and the card and
+  the notice follow the launcher whenever it moves (a drag, a reset, a
+  restore, a re-clamp). A child
+  frame's notice is said by its tab's top frame (`frameNotice` through
+  `sw/frames.ts`: text, time and tone only, from a frame that owns blocks);
+  only when that fails is it shown in the frame, in the card's fallback
+  corner. The landing page rebuilds it in its own code.
 - The overlay is a **pure view** of each space's `interactions-state` /
   `variant-state` snapshots, tagged with their space and merged (re-sync on
   mount, reconnect and `access-changed`; no local truth). Badge counts are
@@ -1069,7 +1142,8 @@ every later request, upgrade and control except a repeated purge is
 
 From `packages/protocol/src/limits.ts` and the server: inbound socket frames
 16,384 chars (outbound 1 MiB); 5,000 live interactions per space
-(`conflict`/`space-full`); 500 messages per thread; 50 shares per interaction;
+(`conflict`/`space-full`); 500 messages per thread; 32 distinct reaction emoji
+per message; 50 shares per interaction;
 50 spaces per person: creating a workspace or joining one counts member spaces only
 (personal included; `conflict`/`space-limit`, and an invitation waits, marked, until a
 sign-in with room), a share that would make someone a guest counts member and guest

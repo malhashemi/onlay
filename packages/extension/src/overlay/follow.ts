@@ -5,6 +5,7 @@
 // `notFollowing`), and only their own act changes it.
 import { FOLLOW_COPY } from "@onlay/render/interaction-view";
 import { el } from "./dom";
+import type { NoticeTone } from "./notice";
 
 export { FOLLOW_COPY };
 
@@ -61,8 +62,8 @@ export interface FollowDeps {
   state(id: string): boolean | undefined;
   /** Ask the space to change it; resolves true once the space did. */
   set(id: string, spaceId: string, following: boolean): Promise<boolean>;
-  /** Say the outcome (the overlay's toast, a polite status). */
-  say(text: string): void;
+  /** Say the outcome (the overlay's notice, a polite status); a refusal is a problem. */
+  say(text: string, tone?: NoticeTone): void;
 }
 
 /** Paint the control for the state it would change. */
@@ -92,14 +93,17 @@ export function toggleFollow(
   if (now === undefined) return;
   const next = !now;
   btn.disabled = true;
-  const done = (text: string): void => {
+  const done = (text: string, tone?: NoticeTone): void => {
     btn.disabled = false;
-    deps.say(text);
+    deps.say(text, tone);
     onChanged?.();
   };
   void deps.set(id, spaceId, next).then(
-    (ok) => done(ok ? (next ? FOLLOW_COPY.following : FOLLOW_COPY.unfollowed) : FOLLOW_COPY.failed),
-    () => done(FOLLOW_COPY.failed),
+    (ok) =>
+      ok
+        ? done(next ? FOLLOW_COPY.following : FOLLOW_COPY.unfollowed)
+        : done(FOLLOW_COPY.failed, "problem"),
+    () => done(FOLLOW_COPY.failed, "problem"),
   );
 }
 

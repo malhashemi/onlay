@@ -159,7 +159,6 @@ export const COMPOSER = {
   page: "page",
   commentPlaceholder: "Comment on this spot… @mention to notify",
   commentSend: "Comment",
-  commentPosted: "comment posted",
   action: "Action",
   actionEdit: "Edit",
   actionInsert: "Insert after",
@@ -173,7 +172,6 @@ export const COMPOSER = {
   requestInsert: "Request insert",
   generate: "Generate variants",
   describeFirst: "Describe the edit first.",
-  editSent: "Edit sent for an agent.",
   insertPrefix: "Insert after this anchor: ",
 } as const;
 
@@ -218,7 +216,6 @@ export const VARIANTS = {
   discard: "Discard",
   commentPlaceholder: "Comment on active variant… @mention to notify",
   commentSend: "Comment",
-  commented: "Comment posted to the Edit thread.",
   original: "Original — unchanged",
   generating: "generating",
   ready: (n: number) => `${n} variant(s) ready`,
@@ -229,8 +226,6 @@ export const VARIANTS = {
   editLine: (id: string, state: string) => `edit ${id.slice(0, 8)} · ${state}`,
   outcome: (status: string, outcome: string) => `${status} — ${outcome}`,
   askedMore: "asked the agent for one more variant",
-  pickSent: "pick sent",
-  discardSent: "discard sent",
   prefix: (i: number, n: number, label: string) => `Variant ${i}/${n} — ${label}:`,
 } as const;
 

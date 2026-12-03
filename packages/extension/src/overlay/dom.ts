@@ -126,17 +126,24 @@ export function agentTag(): HTMLElement {
   return tag;
 }
 
-/** A small toast controller bound to a shared toast element. */
-export function makeToast(host: HTMLElement): (text: string, ms?: number) => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  return (text: string, ms = 4000): void => {
-    host.textContent = text.slice(0, 400);
-    host.style.display = "block";
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      host.style.display = "none";
-    }, ms);
-  };
+/**
+ * An agent's reaction chip: the emoji and a small "agent" tag, as an agent's
+ * message wears one; named "{name}'s agent" (or "Your agent") with the emoji
+ * kept in its accessible name. A click is the person's own toggle (`onClick`).
+ */
+export function agentChip(
+  c: { emoji: string; tooltip: string; label: string },
+  onClick: () => void,
+): HTMLElement {
+  const chip = el("button", "react react-agent");
+  chip.title = c.tooltip;
+  chip.setAttribute("aria-label", c.label);
+  chip.append(el("span", undefined, c.emoji), el("span", "react-agent-tag", "agent"));
+  chip.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    onClick();
+  });
+  return chip;
 }
 
 export function frameUrl(): string {
@@ -402,13 +409,22 @@ textarea.input { min-height: 54px; }
   pointer-events: auto; overflow: hidden;
   animation: arrival-rise var(--duration) var(--ease-out) both;
 }
-.arrival-card.from-below { animation-name: arrival-rise-up; }
+/* It moves into place out of the orb: down from an orb above it, up from one
+   below it, sideways from one beside it (data-rise, set where it is placed). */
+.arrival-card[data-rise="up"] { animation-name: arrival-rise-up; }
+.arrival-card[data-rise="left"] { animation-name: arrival-rise-left; }
+.arrival-card[data-rise="right"] { animation-name: arrival-rise-right; }
 @keyframes arrival-rise { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes arrival-rise-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes arrival-rise-left { from { opacity: 0; transform: translateX(8px); } }
+@keyframes arrival-rise-right { from { opacity: 0; transform: translateX(-8px); } }
 .arrival-row { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
 .arrival-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .arrival-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .arrival-title { min-width: 0; font-weight: var(--weight-semibold); font-size: var(--text-sm); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival-title:has(.arrival-keep) { display: flex; min-width: 0; }
+.arrival-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival-keep { flex: none; white-space: pre; }
 .arrival-line { color: var(--text-dim); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrival-where { color: var(--text-mute); font: 10px/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrival-x {
@@ -425,11 +441,28 @@ textarea.input { min-height: 54px; }
 .arrival-more:hover { color: var(--text); }
 .arrival-time { height: 2px; margin: 2px -10px 0 -12px; background: var(--amber-soft); }
 .arrival-time-left { height: 100%; background: var(--amber); transform-origin: left center; }
-.arrival-live {
+/* ── the notice — the card's look, for what has no other place on screen ──
+   One line (it may wrap) rising out of the orb by the card's rule, no buttons,
+   no face; the pointer passes through it. A problem carries the danger rule on
+   its edge, as the card carries the amber one of attention. */
+.notice {
+  position: fixed; z-index: 2147483647; width: max-content; max-width: min(340px, calc(100vw - 16px));
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow);
+  font: var(--text-sm)/1.4 var(--font); padding: 8px 12px; overflow-wrap: anywhere;
+  pointer-events: none; animation: arrival-rise var(--duration) var(--ease-out) both;
+}
+.notice[hidden] { display: none; }
+.notice.problem { border-left: 3px solid var(--danger); padding-left: 10px; }
+.notice[data-rise="up"] { animation-name: arrival-rise-up; }
+.notice[data-rise="left"] { animation-name: arrival-rise-left; }
+.notice[data-rise="right"] { animation-name: arrival-rise-right; }
+@media (prefers-reduced-motion: reduce) { .notice, .notice[data-rise] { animation: none; } }
+.arrival-live, .notice-live {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
-@media (prefers-reduced-motion: reduce) { .arrival-card, .arrival-card.from-below { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .arrival-card, .arrival-card[data-rise] { animation: none; } }
 
 /* ── the command bar (ADR-0019 §2, Inbox era) ── */
 .bar-backdrop {
@@ -534,9 +567,19 @@ textarea.input { min-height: 54px; }
 }
 @media (prefers-reduced-motion: reduce) { .interaction-modal { animation: none; } }
 .im-head {
-  display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 14px;
   border-bottom: 1px solid var(--border-soft);
 }
+/* What it is gives way: the space name first (it takes only the room left
+   over), then the author's name, which always keeps its face and a few
+   letters; past that the row wraps. What you can do keeps whole buttons and
+   moves to a line of its own. */
+.im-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex: 1 1 auto; min-width: 0; }
+.im-meta > * { flex: none; white-space: nowrap; }
+.im-meta > .im-who { flex: 0 1 auto; min-width: 3.2em; max-width: 100%; }
+.im-meta > .im-space { flex: 1 0 2em; min-width: 2em; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
+.im-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+.im-tools .btn, .im-tools .dim { white-space: nowrap; }
 .im-who { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
 .im-who .name { font-weight: var(--weight-semibold); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .im-who .arrow { color: var(--text-mute); flex: none; }
@@ -569,12 +612,6 @@ textarea.input { min-height: 54px; }
   border: 2px solid var(--k-comment); border-radius: 3px; display: none;
 }
 .box.sel { border-color: var(--primary); }
-.toast {
-  position: fixed; top: 54px; right: 12px; z-index: 2147483647; max-width: 340px;
-  background: var(--surface); color: var(--text); border: 1px solid var(--border-soft);
-  font: 10px/1.5 var(--mono); padding: 6px 10px; border-radius: var(--radius); display: none;
-  box-shadow: var(--shadow-sm); word-break: break-word; pointer-events: none;
-}
 
 /* ── pins — outline-only anchors: rings mark context, never fills ── */
 .pin-layer { position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; }
@@ -609,6 +646,9 @@ textarea.input { min-height: 54px; }
   border-bottom: 1px solid var(--border-soft);
 }
 .card-head .title { font-weight: var(--weight-bold); flex: 1; }
+.thread-panel > .card-head { flex-wrap: wrap; row-gap: 6px; }
+.card-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+.card-tools .btn { white-space: nowrap; }
 .card-body { padding: 10px 11px; display: flex; flex-direction: column; gap: 10px;
   overflow-y: auto; }
 .row { display: flex; align-items: center; gap: 7px; }
@@ -729,6 +769,12 @@ textarea.input { min-height: 54px; }
 .react.on { background: color-mix(in oklch, var(--primary) 22%, var(--surface-2)); border-color: var(--primary); color: color-mix(in oklch, var(--primary) 60%, var(--ink)); }
 .react.pop { animation: react-pop var(--duration-fast) var(--ease); }
 @keyframes react-pop { 0% { transform: scale(1); } 50% { transform: scale(1.3); } 100% { transform: scale(1); } }
+/* An agent's reaction: its own chip, a dashed edge and the small "agent" tag. */
+.react.react-agent { border-style: dashed; }
+.react-agent-tag {
+  padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radius-full);
+  font: 9px/1.4 var(--mono); color: var(--text-mute);
+}
 .react-bar { display: flex; gap: 3px; }
 .react-bar .react { font-size: 15px; padding: 2px 7px; line-height: 1.2; }
 

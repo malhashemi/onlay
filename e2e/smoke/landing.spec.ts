@@ -38,7 +38,9 @@ test("the landing page's demo keeps nothing in the browser and asks no other ori
     .filter({ has: box })
     .getByRole("button", { name: "Comment", exact: true })
     .click();
-  await expect(page.getByText("comment posted")).toBeVisible();
+  // Posted: the composer closes and the thread opens on it.
+  await expect(box).toBeHidden();
+  await expect(page.locator(".thread-panel .msg").getByText("Shorter, please:")).toBeVisible();
 
   const kept = await page.evaluate(async () => ({
     localStorage: localStorage.length,

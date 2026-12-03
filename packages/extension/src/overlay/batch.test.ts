@@ -4,6 +4,7 @@
 // discards them — the page comes back exactly as it was. Send remains the
 // only way edits survive. happy-dom.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { LIMITS } from "@onlay/protocol";
 import { Window } from "happy-dom";
 import type { App } from "./app";
 import { BATCH_COPY, batchFits, createBatchTray } from "./batch";
@@ -332,6 +333,89 @@ describe("batch tray — limits, retries, and a kept entry that never comes (R2-
     fire(); // 15 seconds pass with no kept entry
     expect(p.style.display).toBe("");
     expect(toasts).toContain(BATCH_COPY.notKept);
+  });
+
+  /** Send one removal through a tray; what it said, and whether it closed. */
+  async function sendOne(stamped: boolean, remote?: { toAgent: boolean }) {
+    const said: string[] = [];
+    if (stamped)
+      document.documentElement.setAttribute(
+        "data-onlay-provenance",
+        "github.com/acme/site@abc;main;clean",
+      );
+    const app = {
+      ...stubApp(),
+      toast: (t: string, _ms?: number, tone?: string) => said.push(tone ? `${tone}: ${t}` : t),
+      awaitReceipt: () => Promise.resolve({ ok: true }),
+    } as unknown as App;
+    const layer = { whenKept: () => {}, lifted: (fn: () => void) => fn() };
+    const tray = createBatchTray(app, {
+      layer: layer as never,
+      ...(remote
+        ? {
+            remote: {
+              settle: async () => {},
+              lists: () => [
+                {
+                  documentId: "doc-1",
+                  host: "frame.example",
+                  ops: [{ op: "setText", detail: "x" }],
+                },
+              ],
+              remove: () => {},
+              send: async () =>
+                remote.toAgent
+                  ? { ok: true as const, toAgent: true as const }
+                  : { ok: true as const },
+              dismiss: () => {},
+            },
+          }
+        : {}),
+    });
+    document.body.appendChild(tray.element);
+    tray.setOpen(true);
+    const p = document.createElement("p");
+    p.textContent = "original";
+    document.body.appendChild(p);
+    tray.addRemoval(p);
+    trusted(
+      [...tray.element.querySelectorAll("button")].find(
+        (b) => b.textContent === "Send edits",
+      ) as HTMLButtonElement,
+    );
+    await flushAll();
+    await flushAll();
+    document.documentElement.removeAttribute("data-onlay-provenance");
+    return { said, open: tray.isOpen() };
+  }
+
+  test("kept edits stay on the page under their marker: Send says nothing", async () => {
+    expect(await sendOne(false)).toEqual({ said: [], open: false });
+    expect(await sendOne(false, { toAgent: false })).toEqual({ said: [], open: false });
+  });
+
+  test("edits gone to an agent leave the page: Send says they were sent", async () => {
+    expect(await sendOne(true)).toEqual({ said: [BATCH_COPY.sent], open: false });
+    expect(await sendOne(false, { toAgent: true })).toEqual({
+      said: [BATCH_COPY.sent],
+      open: false,
+    });
+  });
+
+  test("a full tray is said as a problem", () => {
+    const said: string[] = [];
+    const app = {
+      ...stubApp(),
+      toast: (t: string, _ms?: number, tone?: string) => said.push(`${tone}: ${t}`),
+    } as unknown as App;
+    const tray = createBatchTray(app);
+    document.body.appendChild(tray.element);
+    for (let i = 0; i <= LIMITS.MAX_MUTATION_OPS; i++) {
+      const p = document.createElement("p");
+      document.body.appendChild(p);
+      tray.addRemoval(p);
+    }
+    expect(said).toEqual(["problem: batch full"]);
   });
 });
 

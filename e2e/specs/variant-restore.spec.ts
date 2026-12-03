@@ -7,6 +7,8 @@
 import { expect, test } from "../harness/fixtures";
 import { composerWindow, expectConnected, overlay, runCommand } from "../harness/overlay";
 
+test.skip(process.env.E2E_SHADOW_MODE === "closed", "reads inside the overlay's root");
+
 test("the Original after a partly applied variant keeps the page's own longhand style", async ({
   article,
   extensionPerson,
@@ -180,7 +182,8 @@ test("a variant on a block that keeps re-rendering can be picked (audit, round 3
     .toBe("rgb(200, 0, 0)");
   await page.waitForTimeout(300); // several re-renders while the preview holds
   await panel.getByRole("button", { name: "Pick active" }).click();
-  await expect(overlay(page).getByText("variant pick ✓")).toBeVisible();
+  // The pick lands: the panel itself says so.
+  await expect(panel).toContainText("— picked");
 });
 
 test("restore leaves the page's own style writes made during a preview (a: display none)", async ({

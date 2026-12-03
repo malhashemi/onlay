@@ -29,6 +29,8 @@ export interface LauncherDeps {
   onOpen(): void;
   onKeptNote(): void;
   onAgentNote(): void;
+  /** It moved (a drag, a reset, a re-clamp): the notice that rises out of it follows. */
+  onMoved?(): void;
 }
 
 export interface Launcher {
@@ -74,6 +76,10 @@ export function createLauncher(deps: LauncherDeps): Launcher {
 
   let pos: { x: number; y: number } | null = null;
   const apply = (): void => {
+    place();
+    deps.onMoved?.();
+  };
+  const place = (): void => {
     if (!pos) {
       btn.style.top = "";
       btn.style.left = "";
@@ -128,6 +134,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       btn.style.left = `${last.x}px`;
       btn.style.right = "auto";
       btn.style.bottom = "auto";
+      deps.onMoved?.();
     };
     const finish = (): void => {
       btn.removeEventListener("pointermove", move);

@@ -36,7 +36,12 @@ import {
   LAST_SPACE_KEY,
   type InteractionSnap as Snapshot,
 } from "./overlay/app";
-import { type ArrivalItem, arrivalWhere, createArrivalCard } from "./overlay/arrival-card";
+import {
+  type ArrivalItem,
+  arrivalBreathes,
+  arrivalWhere,
+  createArrivalCard,
+} from "./overlay/arrival-card";
 import { receiveArrival } from "./overlay/arrival-receiver";
 import { createBatchTray } from "./overlay/batch";
 import { captureQueueBusy, captureSnapshot, registerPreviewGuard } from "./overlay/capture";
@@ -71,7 +76,7 @@ import { createComposerWindow } from "./overlay/composer-window";
 import type { ComposerVia } from "./overlay/composers";
 import { copiedStore, copyRound, pendingForAgent } from "./overlay/copy-agent";
 import { copyElement } from "./overlay/copy-element";
-import { applyUiZoom, el, installSheet, makeToast, placeBox, stampTheme } from "./overlay/dom";
+import { applyUiZoom, el, installSheet, placeBox, stampTheme } from "./overlay/dom";
 import { preserveFocus, restoreDrafts, setDraftScope } from "./overlay/drafts";
 import { cancelDrags, installDragIsolation } from "./overlay/drag-router";
 import { createFollowStore, type FollowDeps } from "./overlay/follow";
@@ -88,6 +93,7 @@ import {
   trayAnswer,
   trayCallAllowed,
 } from "./overlay/frame-edits";
+import { frameNoticeOf } from "./overlay/frame-notice";
 import { isWebDocument } from "./overlay/frame-owner";
 import { ownedFrameDocuments, reachableByOwner, rectInOwner } from "./overlay/frame-path";
 import { PLACE_WAIT_MS, parsePlacement, placePoint, pointInView } from "./overlay/frame-place";
@@ -98,6 +104,7 @@ import { chromeShownStore, createKeptLayer } from "./overlay/kept-layer";
 import { recoverKept } from "./overlay/kept-recovery";
 import { createLauncherOrb, createPrefsPosStore } from "./overlay/launcher";
 import { needsTotalFrom } from "./overlay/needs-total";
+import { createNotice, type Toast } from "./overlay/notice";
 import { ownsEditHere } from "./overlay/ownership";
 import { pageKey, samePage } from "./overlay/page-url";
 import type { PersonView } from "./overlay/people";
@@ -216,8 +223,31 @@ declare global {
 
     const hoverBox = el("div", "box");
     const selBox = el("div", "box sel");
-    const toastEl = el("div", "toast");
-    const toast = makeToast(toastEl);
+    // The one notice (overlay/notice.ts): it rises out of the bubble, which
+    // only the top frame has; a child frame's notice is said there instead.
+    let bubbleRect: () => DOMRect | null = () => null;
+    let cardRect: () => DOMRect | null = () => null;
+    const notice = createNotice({ anchor: () => bubbleRect(), card: () => cardRect() });
+    const toast: Toast = isTopFrame
+      ? notice.say
+      : (text, ms, tone) => {
+          // Said here, in the frame's own corner, only when the top frame can't be told.
+          const here = () => notice.say(text, ms, tone);
+          try {
+            chrome.runtime
+              .sendMessage({
+                type: "frameNotice",
+                text,
+                ...(ms !== undefined ? { ms } : {}),
+                ...(tone ? { tone } : {}),
+              })
+              .then((r: { ok?: boolean } | undefined) => {
+                if (r?.ok !== true) here();
+              }, here);
+          } catch {
+            here();
+          }
+        };
 
     const app = createApp({ shadow, host, isTopFrame, toast, ownsBlocks }) as ReturnType<
       typeof createApp
@@ -426,7 +456,7 @@ declare global {
           if (ok) follow.set(id, following);
           return ok;
         }),
-      say: (text) => toast(text),
+      say: (text, tone) => toast(text, undefined, tone),
     };
 
     /** One by-id write through the service worker (off-page safe); true once the space took it. */
@@ -513,7 +543,7 @@ declare global {
         }
         const target = resolveAnchor(token.anchor);
         if (!target) {
-          toast("anchor not on this page");
+          toast("anchor not on this page", undefined, "problem");
           return;
         }
         target.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -567,7 +597,9 @@ declare global {
               send: (documentId: string, spaceId: string) =>
                 trayCall(documentId, { op: "batchSend", spaceId }).then((r) =>
                   r.ok === true
-                    ? { ok: true as const }
+                    ? r.toAgent === true
+                      ? { ok: true as const, toAgent: true as const }
+                      : { ok: true as const }
                     : {
                         ok: false as const,
                         error: typeof r.error === "string" ? r.error : "no-frame",
@@ -807,7 +839,7 @@ declare global {
       try {
         chrome.runtime.sendMessage({ type: "openFullView", spaceId, id }).catch(() => {});
       } catch {
-        toast("full view unavailable — stale extension context");
+        toast("full view unavailable — stale extension context", undefined, "problem");
       }
     }
 
@@ -820,7 +852,7 @@ declare global {
           readById(ref.spaceId, ref.interactionId, () => {
             if (!modal.isOpen() || modal.currentId() !== ref.interactionId) return;
             modal.close();
-            toast(HOSTED_COPY.threadGone);
+            toast(HOSTED_COPY.threadGone, undefined, "problem");
           });
       },
       load: (ref) => {
@@ -955,6 +987,8 @@ declare global {
       anchor: () => (orbMounted ? orb.rect() : null),
       open: (item) => openArrival(item),
       openInbox: () => commandBar.open("inbox"),
+      // A notice that waited for room beside the card shows now.
+      onGone: () => notice.place(),
     });
 
     /** Open an arrival's thread the way the Inbox opens a row (this counts as opening it). */
@@ -990,9 +1024,14 @@ declare global {
       store: createPrefsPosStore(),
       onKeptNote: () => commandBar.open("kept"),
       onAgentNote: () => void copyRound(app, framePages()),
+      // The card and the notice rise out of it: they follow it wherever it goes.
+      onMoved: () => {
+        arrivalCard.place();
+        notice.place();
+      },
     });
 
-    shadow.append(hoverBox, selBox, toastEl);
+    shadow.append(hoverBox, selBox);
     if (isTopFrame) {
       shadow.append(
         thread.element,
@@ -1009,11 +1048,14 @@ declare global {
       );
       void orb.restore();
       orbMounted = true;
+      bubbleRect = () => orb.rect();
+      cardRect = () => (arrivalCard.isShown() ? arrivalCard.element.getBoundingClientRect() : null);
       window.addEventListener(
         "resize",
         () => {
           orb.reclamp();
           arrivalCard.place();
+          notice.place();
         },
         { passive: true },
       );
@@ -1021,6 +1063,8 @@ declare global {
       // sub-frames still show pins/rings for their own elements
       shadow.append(pins.layer, pins.ring);
     }
+    // Last, so nothing the overlay opens covers it.
+    shadow.append(notice.live, notice.element);
 
     // ── render dispatch ──
     // A state frame tears these subtrees down and rebuilds them. Wrap the whole
@@ -1126,7 +1170,7 @@ declare global {
       void frameCall(owner.documentId, { op: "reanchor", interactionId, pickId }).then((r) => {
         if (r.ok === true || remoteReanchor?.pickId !== pickId) return;
         setMode("off");
-        toast(REANCHOR_FRAME_GONE);
+        toast(REANCHOR_FRAME_GONE, undefined, "problem");
       });
     }
 
@@ -1141,12 +1185,20 @@ declare global {
       if (!s || !mayFulfilFreshLook(s, app.selfId())) return;
       // A fresh look is of the interaction's own page, never another (R3-C4).
       if (!samePage(s.url, app.frameUrl())) {
-        toast("This thread is on another page. Open that page to capture a fresh look.");
+        toast(
+          "This thread is on another page. Open that page to capture a fresh look.",
+          undefined,
+          "problem",
+        );
         return;
       }
       const target = resolveAnchor(s.anchor);
       if (!target) {
-        toast("that block isn't on the page anymore — re-anchor it to capture a fresh look");
+        toast(
+          "that block isn't on the page anymore — re-anchor it to capture a fresh look",
+          undefined,
+          "problem",
+        );
         startReanchor(interactionId);
         return;
       }
@@ -1173,11 +1225,15 @@ declare global {
                 : "fresh look captured",
             );
           } else if (outcome.refusal === "storage-cap") {
-            toast("couldn't capture a fresh look — storage cap");
+            toast("couldn't capture a fresh look — storage cap", undefined, "problem");
           } else if (outcome.refusal === "stale-extension") {
-            toast("Onlay was updated — refresh this page, then try the fresh look again", 8000);
+            toast(
+              "Onlay was updated — refresh this page, then try the fresh look again",
+              8000,
+              "problem",
+            );
           } else {
-            toast("couldn't capture a fresh look");
+            toast("couldn't capture a fresh look", undefined, "problem");
           }
         })
         .catch(() => {});
@@ -1221,7 +1277,7 @@ declare global {
     function closeThreadIfGone(id: string): void {
       if (!thread.isOpen() || thread.currentId() !== id) return;
       thread.close();
-      toast(HOSTED_COPY.threadGone);
+      toast(HOSTED_COPY.threadGone, undefined, "problem");
     }
 
     /** Close every open private surface where it is (3b-C2); drafts stay in the draft store. */
@@ -1487,7 +1543,7 @@ declare global {
               .send({ type: "interaction-anchor", interactionId: target, anchor } as never)
               .then((res: { ok: boolean }) => {
                 if (!res.ok) {
-                  toast("couldn't anchor — is the Ask still live?");
+                  toast("couldn't anchor — is the Ask still live?", undefined, "problem");
                   return;
                 }
                 void landed.then((r) => {
@@ -1499,7 +1555,6 @@ declare global {
                   target,
                   bindCapture(app, () => t.isConnected),
                 ).catch(() => {});
-                toast("anchored — it lives here now");
               });
           }
           setMode("off");
@@ -1530,7 +1585,6 @@ declare global {
               target,
               bindCapture(app, () => t.isConnected),
             ).catch(() => {});
-            toast("re-anchored");
             // A child frame's thread is the top frame's to show (A-1).
             if (isTopFrame) thread.open(target);
             else {
@@ -1693,7 +1747,7 @@ declare global {
             anchor: { level: "page" },
           } as never)
           .then((res: { ok: boolean }) => {
-            toast(res.ok ? "anchored to this page" : "couldn't anchor — is the Ask still live?");
+            if (!res.ok) toast("couldn't anchor — is the Ask still live?", undefined, "problem");
           });
       },
       { capture: true },
@@ -2336,6 +2390,13 @@ declare global {
         case "frame-command":
           onFrameMessage(msg);
           return;
+        case "frame-notice": {
+          // A child frame's notice, said here, out of the bubble (sw/frames.ts checked it).
+          if (!isTopFrame) return;
+          const said = frameNoticeOf(msg);
+          if (said) toast(said.text, said.ms, said.tone);
+          return;
+        }
       }
     });
     // An arrival the service worker chose this tab for (sw/arrivals.ts): shown
@@ -2355,7 +2416,9 @@ declare global {
         show: (batch) => {
           arrivalCard.show(batch);
           const up = arrivalCard.isShown() && arrivalCard.element.isConnected;
-          if (up) orb.ping();
+          // A notice already up moves to the card's far side.
+          notice.place();
+          if (up && arrivalBreathes(batch)) orb.ping();
           return up;
         },
         now: () => Date.now(),
@@ -2471,7 +2534,7 @@ declare global {
       const pickId = uuid4().slice(0, 32);
       void frameCall(documentId, { op: "pagePick", pickId }).then((r) => {
         if (r.ok !== true) {
-          toast(VARIANT_COPY.frameGone);
+          toast(VARIANT_COPY.frameGone, undefined, "problem");
           return;
         }
         lastHeard.set(documentId, Date.now());

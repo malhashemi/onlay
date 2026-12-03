@@ -214,6 +214,11 @@ export type AttentionFrame = z.infer<typeof AttentionSchema>;
  * when the writer's agent wrote it), the reader's own reason (`because`, a
  * plain tag as on an attention row), and the page shared (`hostUrl`). `title`
  * and `body` still say it for a client that reads nothing else.
+ *
+ * A reaction to the reader's message (`because: "reaction"`) is a notice with
+ * no Inbox entry: `msgId` is the message reacted to, `fromActorId` the person
+ * who reacted, `body` that message's text. A client that does not know the
+ * reason shows it like any arrival, by its `title`.
  */
 export const NotifySchema = z.object({
   v: z.literal(1),

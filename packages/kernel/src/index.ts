@@ -23,6 +23,7 @@ export {
   type AnswerAgentWorkResult,
   type AnswerAskResult,
   type AskState,
+  acceptsSpeech,
   addBatch,
   addMessage,
   addSystemMessage,

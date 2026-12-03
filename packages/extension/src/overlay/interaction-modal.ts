@@ -11,10 +11,10 @@
 // a frame took. Snapshots for rows that live on no page (or a dead one) are
 // fetched by id — participant-scoped server truth.
 
-import { previewFirstLine } from "@onlay/protocol";
+import { previewFirstLine, reactorsOf } from "@onlay/protocol";
 import { shownUrl } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
-import { applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
+import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { HOSTED_COPY } from "../hosted-copy";
 import { anchorLabel } from "./anchors";
 import type { App, InteractionSnap as Snapshot } from "./app";
@@ -28,7 +28,7 @@ import {
   copyAndRemember,
   itemText,
 } from "./copy-agent";
-import { agentTag, avatar, el, icon, microLabel } from "./dom";
+import { agentChip, agentTag, avatar, el, icon, microLabel } from "./dom";
 import {
   clearDraft,
   clearDraftIfUnchanged,
@@ -275,7 +275,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     // Gone for this person (deleted, or access removed): close with a note (R3-C8).
     if (next === "not_found") {
       setOpen(false);
-      app.toast(HOSTED_COPY.threadGone);
+      app.toast(HOSTED_COPY.threadGone, undefined, "problem");
       return;
     }
     // A transient miss on a background tick must not blow away a live view
@@ -324,7 +324,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
           if (res.ok) return;
           undo();
           render();
-          app.toast("reaction not sent");
+          app.toast("reaction not sent", undefined, "problem");
         });
     };
     for (const [emoji, actors] of Object.entries(m.reactions ?? {})) {
@@ -339,12 +339,17 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
       });
       wrap.appendChild(chip);
     }
+    // An agent's reaction: a chip of its own, marked; a click toggles the person's own.
+    for (const c of agentReactionChips(m, self, (id) => personOf(id).name)) {
+      const mine = self !== null && reactorsOf(m.reactions, c.emoji).includes(self);
+      wrap.appendChild(agentChip(c, () => toggle(c.emoji, !mine)));
+    }
     // Existing chips stay readable forever; NEW reactions only while the
     // thread follows through (the PWA's split).
     if (canFollowThrough(s.state)) {
       const bar = el("div", "react-bar");
       for (const emoji of REACTIONS) {
-        if ((m.reactions?.[emoji]?.length ?? 0) > 0) continue;
+        if (reactorsOf(m.reactions, emoji).length > 0) continue;
         const b = el("button", "react", emoji);
         b.title = "react — counts as seen";
         b.addEventListener("click", (e) => {
@@ -419,19 +424,24 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
       return;
     }
     const spec = KINDS[s.kind];
+    // Two groups: what it is (gives way, the space name first) and what you can
+    // do (whole buttons, never broken; they move to a line of their own).
+    const meta = el("div", "im-meta");
+    const tools = el("div", "im-tools");
+    head.append(meta, tools);
     const kindChip = el("span", `chip chip-kind ${spec.cls}`);
     kindChip.append(icon(spec.glyph, "icon-sm"), el("span", undefined, spec.label));
     stateChipEl = el("span", undefined, s.state);
     paintStateChip();
-    head.append(kindChip, stateChipEl);
+    meta.append(kindChip, stateChipEl);
     // Why it needs the reader, as the Inbox says it (beside the state chip).
     reasonSlot = el("span", "because");
-    head.appendChild(reasonSlot);
+    meta.appendChild(reasonSlot);
     const work = agentWorkStatus(s.agentWork);
-    if (work) head.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
+    if (work) meta.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
     const stakes = isAsk(s) ? s.ask.stakes : undefined;
     if (stakes === "careful" || stakes === "dangerous") {
-      head.appendChild(el("span", `chip chip-stakes-${stakes}`, stakes));
+      meta.appendChild(el("span", `chip chip-stakes-${stakes}`, stakes));
     }
 
     const who = el("div", "im-who");
@@ -445,9 +455,16 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
       who.appendChild(stack);
       who.appendChild(el("span", "name dim", waited.map((id) => personOf(id).name).join(", ")));
     }
-    head.appendChild(who);
-    if (app.multiSpace() && ref) head.appendChild(microLabel(app.space(ref.spaceId)?.name ?? ""));
-    head.appendChild(microLabel(ageLabel(s.createdAt)));
+    meta.appendChild(who);
+    if (app.multiSpace() && ref) {
+      // The space name is what gives way: cut with an ellipsis, all of it in the tooltip.
+      const name = app.space(ref.spaceId)?.name ?? "";
+      const spaceLabel = microLabel(name);
+      spaceLabel.classList.add("im-space");
+      spaceLabel.title = name;
+      meta.appendChild(spaceLabel);
+    }
+    meta.appendChild(microLabel(ageLabel(s.createdAt)));
     if (deps.onFullView) {
       const max = el("button", "btn ghost sm im-max") as HTMLButtonElement;
       max.type = "button";
@@ -459,11 +476,11 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
         setOpen(false);
         deps.onFullView?.(id);
       });
-      head.appendChild(max);
+      tools.appendChild(max);
     }
     // Copy for agent (spec §9): a pointer, never the thread's text.
     if (changedSince(copiedStore(), app, { ...s, spaceId: r.spaceId }))
-      head.appendChild(el("span", "dim", CHANGED_SINCE_COPIED));
+      tools.appendChild(el("span", "dim", CHANGED_SINCE_COPIED));
     const copyAgent = el("button", "btn ghost sm", COPY_COPY.action) as HTMLButtonElement;
     copyAgent.type = "button";
     copyAgent.addEventListener("click", (e) => {
@@ -471,10 +488,10 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
       const item = { ...s, spaceId: r.spaceId };
       void copyAndRemember(app, itemText(app, item), [item]);
     });
-    head.appendChild(copyAgent);
+    tools.appendChild(copyAgent);
     // Unfollow / Follow: the reader's own choice for this thread, shown once known.
     followSlot = el("span", "follow-slot");
-    head.appendChild(followSlot);
+    tools.appendChild(followSlot);
     paintHeadExtras();
     // Share (members only; a guest never shares): the same section as the side panel.
     const member = !app.isGuest(r.spaceId);
@@ -488,11 +505,11 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
         shareJustOpened = shareOpen;
         render();
       });
-      head.appendChild(shareBtn);
+      tools.appendChild(shareBtn);
     }
     const closeBtn = el("button", "btn ghost sm", "Close");
     closeBtn.addEventListener("click", () => setOpen(false));
-    head.appendChild(closeBtn);
+    tools.appendChild(closeBtn);
     modal.appendChild(head);
 
     /* ── context strip: place · page link · full view ── */
@@ -587,7 +604,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
           } else {
             saving = false;
             save.disabled = false;
-            app.toast("couldn't save the edit");
+            app.toast("couldn't save the edit", undefined, "problem");
           }
         };
         const editActs = el("div", "msg-acts");
@@ -650,7 +667,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
               .then((res) => {
                 if (!res.ok) {
                   (del as HTMLButtonElement).disabled = false;
-                  app.toast("couldn't delete that");
+                  app.toast("couldn't delete that", undefined, "problem");
                 }
               });
           });
@@ -752,7 +769,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
             .send({ type: "interaction-resolve", interactionId: s.id } as never)
             .then((res) => {
               if (res.ok) setOpen(false);
-              else app.toast("couldn't resolve — try the full view");
+              else app.toast("couldn't resolve — try the full view", undefined, "problem");
             });
         });
         acts.appendChild(resolve);
@@ -764,7 +781,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
           void viewApp
             .send({ type: "interaction-reopen", interactionId: s.id } as never)
             .then((res) => {
-              if (!res.ok) app.toast("couldn't reopen — try the full view");
+              if (!res.ok) app.toast("couldn't reopen — try the full view", undefined, "problem");
             });
         });
         acts.appendChild(reopen);

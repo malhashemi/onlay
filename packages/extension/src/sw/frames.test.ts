@@ -470,3 +470,66 @@ test("a report carries the page the frame says it is on now, bounded (3-A1)", as
   expect(sent[0]?.msg.type).toBe("frame-report");
   expect("page" in (sent[0]?.msg ?? {})).toBe(false);
 });
+
+test("a child frame's notice is said by its own tab's top frame, checked, and nothing more", async () => {
+  const { r, sent, registry } = relay();
+  expect(
+    await r.handle(
+      "frameNotice",
+      { text: "block HTML copied (12 chars)", ms: 4000, tone: "problem", frame: { x: 1 } },
+      CHILD,
+    ),
+  ).toEqual({ ok: true });
+  expect(sent).toEqual([
+    {
+      tabId: 7,
+      to: { frameId: 0 },
+      msg: {
+        type: "frame-notice",
+        text: "block HTML copied (12 chars)",
+        ms: 4000,
+        tone: "problem",
+      },
+    },
+  ]);
+  // Nothing to remember: the notice names no document.
+  expect(registry()).toEqual({});
+  sent.length = 0;
+  // A plain one, no time given; text cut to the notice's length.
+  expect(await r.handle("frameNotice", { text: "x".repeat(900), tone: "loud" }, CHILD)).toEqual({
+    ok: true,
+  });
+  expect(sent[0]?.msg).toEqual({ type: "frame-notice", text: "x".repeat(400) });
+  sent.length = 0;
+  // The top frame says its own; a frame that owns no blocks says nothing; text is required.
+  expect(await r.handle("frameNotice", { text: "hi" }, TOP)).toEqual({
+    ok: false,
+    error: "sender",
+  });
+  const opaque = { ...CHILD, url: "about:srcdoc", origin: "null" };
+  expect(await r.handle("frameNotice", { text: "hi" }, opaque)).toEqual({
+    ok: false,
+    error: "sender",
+  });
+  expect(await r.handle("frameNotice", { text: "" }, CHILD)).toEqual({
+    ok: false,
+    error: "invalid",
+  });
+  expect(await r.handle("frameNotice", { text: 5 }, CHILD)).toEqual({
+    ok: false,
+    error: "invalid",
+  });
+  // The top frame could not be told: the frame hears so, and says it itself.
+  const lost = relay(() => {
+    throw new Error("Could not establish connection");
+  });
+  expect(await lost.r.handle("frameNotice", { text: "hi" }, CHILD)).toEqual({
+    ok: false,
+    error: "undelivered",
+  });
+  // A time out of bounds is left to the notice's own.
+  await r.handle("frameNotice", { text: "hi", ms: 10 ** 9 }, CHILD);
+  expect(sent).toEqual([
+    { tabId: 7, to: { frameId: 0 }, msg: { type: "frame-notice", text: "hi" } },
+  ]);
+});

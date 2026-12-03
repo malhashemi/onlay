@@ -21,7 +21,8 @@
     "./code-block": "./src/code-block.ts",
     "./highlight": "./src/highlight.ts",
     "./space-select": "./src/space-select.ts",
-    "./floating-card": "./src/floating-card.ts"
+    "./floating-card": "./src/floating-card.ts",
+    "./arrival-place": "./src/arrival-place.ts"
   },
   "dependencies": {
     "@onlay/protocol": "workspace:*",

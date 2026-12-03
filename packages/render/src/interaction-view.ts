@@ -196,6 +196,8 @@ const BECAUSE_LABELS: Readonly<Record<string, string>> = {
   verify: "ready to verify",
   "agent-answered": "agent answered",
   "waiting-on": "waiting on you",
+  // A notice only (a reaction to the reader's message), never an Inbox row.
+  reaction: "new reaction",
 };
 
 /**
@@ -218,6 +220,7 @@ export function becauseLabel(because: unknown): string | null {
  *   shared          share-2        a thread shared with you
  *   verify          circle-check   an Edit ready to verify
  *   waiting-on      hourglass      waiting on you
+ *   reaction        smile-plus     someone reacted to your message (a notice only)
  */
 const REASON_PATHS: Readonly<Record<string, readonly string[]>> = {
   mentioned: ["M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0", "M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"],
@@ -246,6 +249,14 @@ const REASON_PATHS: Readonly<Record<string, readonly string[]>> = {
     "M5 2h14",
     "M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22",
     "M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2",
+  ],
+  reaction: [
+    "M13.267 2.08a10 10 0 1 0 8.653 8.653",
+    "M15 10V9",
+    "M16 5h6",
+    "M16.472 15a6 6 0 0 1-8.943 0",
+    "M19 2v6",
+    "M9 10V9",
   ],
 };
 

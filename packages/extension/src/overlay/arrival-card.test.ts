@@ -6,11 +6,11 @@ import { Window } from "happy-dom";
 import {
   ARRIVAL_MS,
   type ArrivalItem,
+  arrivalBreathes,
   arrivalSpoken,
   arrivalWhere,
   createArrivalCard,
   parseArrivalItems,
-  placeArrival,
 } from "./arrival-card";
 
 let win: Window | null = null;
@@ -123,6 +123,46 @@ describe("the arrival card", () => {
     );
   });
 
+  test("a reaction: its icon, and a name cut before ` reacted with {emoji}` ever is", () => {
+    const r = rig();
+    r.card.show({
+      newest: item({ because: "reaction", title: "Bea reacted with 👍", fromActorId: "p_bea" }),
+      more: 0,
+    });
+    const el = r.card.element;
+    expect(el.querySelector(".arrival-head .reason-icon")?.getAttribute("aria-label")).toBe(
+      "new reaction",
+    );
+    expect(el.querySelector(".arrival-title")?.textContent).toBe("Bea reacted with 👍");
+    expect(el.querySelector(".arrival-title .arrival-name")?.textContent).toBe("Bea");
+    expect(el.querySelector(".arrival-title .arrival-keep")?.textContent).toBe(" reacted with 👍");
+    // Any other headline is one piece.
+    r.card.show({ newest: item(), more: 0 });
+    expect(el.querySelector(".arrival-keep")).toBeNull();
+  });
+
+  test("going, it says so once (a waiting notice may show then)", () => {
+    let gone = 0;
+    const card = createArrivalCard({
+      person: () => ({ id: "p", name: "Maya", initials: "M", tint: "#336699" }) as never,
+      where: () => ({ shown: "", spoken: "" }),
+      anchor: () => null,
+      open: () => {},
+      openInbox: () => {},
+      onGone: () => {
+        gone++;
+      },
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    document.body.append(card.live, card.element);
+    card.dismiss();
+    expect(gone).toBe(0);
+    card.show({ newest: item(), more: 0 });
+    card.dismiss();
+    expect(gone).toBe(1);
+  });
+
   test("leaves after 8 seconds", () => {
     const r = rig();
     r.card.show({ newest: item(), more: 0 });
@@ -185,14 +225,31 @@ describe("the arrival card", () => {
 });
 
 describe("where it goes and what it says", () => {
-  test("above the orb when it fits, aligned with its nearer edge, else below or beside", () => {
-    const orb = { left: 1130, top: 730, right: 1176, bottom: 776 };
-    expect(placeArrival(orb, 320, 120, 1200, 800)).toEqual({ left: 856, top: 600 });
-    const topLeft = { left: 10, top: 10, right: 56, bottom: 56 };
-    expect(placeArrival(topLeft, 320, 120, 1200, 800)).toEqual({ left: 10, top: 66 });
-    const tiny = placeArrival({ left: 600, top: 40, right: 646, bottom: 86 }, 320, 120, 700, 140);
-    expect(tiny.left + 320).toBeLessThanOrEqual(700 - 8);
-    expect(tiny.top).toBeGreaterThanOrEqual(8);
+  const VW = 1280;
+  const VH = 800;
+  const S = 46;
+  const at = (left: number, top: number) => ({ left, top, right: left + S, bottom: top + S });
+
+  test("the card itself rises from the bubble: down from one at the top, up from one at the bottom", () => {
+    let orb = at(VW / 2 - S / 2, 0);
+    const card = createArrivalCard({
+      person: () => ({ id: "p", name: "Maya", initials: "M", tint: "#336699" }) as never,
+      where: () => ({ shown: "", spoken: "" }),
+      anchor: () => ({ ...orb, width: S, height: S }) as DOMRect,
+      open: () => {},
+      openInbox: () => {},
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    document.body.append(card.live, card.element);
+    (win as Window).happyDOM.setViewport({ width: VW, height: VH });
+    card.show({ newest: item(), more: 0 });
+    expect(card.element.dataset.rise).toBe("down");
+    expect(Number.parseInt(card.element.style.top, 10)).toBeGreaterThanOrEqual(S);
+    orb = at(VW - S, VH - S);
+    card.place();
+    expect(card.element.dataset.rise).toBe("up");
+    expect(Number.parseInt(card.element.style.top, 10)).toBeLessThan(VH - S);
   });
 
   test("where: this page, another page, a page-less thread, with several spaces", () => {
@@ -213,5 +270,14 @@ describe("where it goes and what it says", () => {
       "Onlay: Maya replied. on this page. And 3 more threads in Inbox.",
     );
     expect(parseArrivalItems([{ spaceId: "s" }, item(), "x"]).map((i) => i.msgId)).toEqual(["m4"]);
+  });
+});
+
+describe("the bubble's breath", () => {
+  test("an arrival that needs the person breathes; a batch of reactions alone, which needs nothing, does not", () => {
+    expect(arrivalBreathes({ newest: item(), more: 0 })).toBe(true);
+    expect(arrivalBreathes({ newest: item({ because: "reaction" }), more: 0, quiet: true })).toBe(
+      false,
+    );
   });
 });

@@ -3,6 +3,8 @@
 // the same head, meta row, messages, reactions, reply box and, for an Edit,
 // the request and the Variants it produced. It draws an `Item` and reports
 // every act through `ThreadActions`; it keeps no truth of its own.
+import { reactorsOf } from "@onlay/protocol";
+import { agentReactionChips } from "@onlay/render/reactions";
 import { ageLabel, agentTag, avatar, clear, el, GLYPHS, icon, microLabel } from "./dom";
 import { createEditor, type Editor } from "./editor";
 import {
@@ -202,11 +204,26 @@ export function createThreadPanel(deps: ThreadDeps): ThreadPanel {
       if (pendingPop === `${m.id}:${emoji}`) chip.classList.add("pop");
       wrap.appendChild(chip);
     }
+    // An agent's reaction: a chip of its own with the small "agent" tag; a
+    // click toggles the person's own reaction of that emoji.
+    for (const c of agentReactionChips(m, deps.selfId, (id) => personOf(deps.people, id).name)) {
+      const mine = reactorsOf(m.reactions, c.emoji).includes(deps.selfId);
+      const chip = button(
+        "react react-agent",
+        "",
+        () => toggle(c.emoji, !mine),
+        `react-agent:${m.id}:${c.emoji}:${c.personId}`,
+      );
+      chip.title = c.tooltip;
+      chip.setAttribute("aria-label", c.label);
+      chip.append(el("span", undefined, c.emoji), el("span", "react-agent-tag", THREAD.agentTag));
+      wrap.appendChild(chip);
+    }
     // Quick-add offers only what has no chip yet: an existing reaction is
     // joined or left by its own chip.
     const bar = el("div", "react-bar");
     for (const emoji of REACTIONS) {
-      if ((m.reactions[emoji]?.length ?? 0) > 0) continue;
+      if (reactorsOf(m.reactions, emoji).length > 0) continue;
       const b = button("react", emoji, () => toggle(emoji, true), `react:${m.id}:${emoji}`);
       b.title = THREAD.reactTitle;
       bar.appendChild(b);

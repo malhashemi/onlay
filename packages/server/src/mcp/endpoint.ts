@@ -85,6 +85,7 @@ const WRITING_TOOLS: ReadonlySet<McpToolName> = new Set([
   "take",
   "release",
   "reply",
+  "react",
   "post_variants",
   "set_edit_state",
 ]);

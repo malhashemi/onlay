@@ -7,6 +7,7 @@ import {
   MCP_TOOLS,
   mcpToolList,
   PostVariantsToolInputSchema,
+  ReactToolInputSchema,
   ReadToolInputSchema,
   SetEditStateToolInputSchema,
   TakeToolInputSchema,
@@ -16,10 +17,22 @@ import {
 const REF = "s_abcdefghijklmnopqrst/6f0d1b2a-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
 
 describe("MCP tools", () => {
-  test("the table holds the ten tools, each described", () => {
+  test("the table holds the eleven tools, each described", () => {
     expect(MCP_TOOLS.map((t) => t.name)).toEqual([...MCP_TOOL_NAMES]);
-    expect(MCP_TOOLS).toHaveLength(10);
+    expect(MCP_TOOLS).toHaveLength(11);
     for (const t of MCP_TOOLS) expect(t.description.length).toBeGreaterThan(20);
+  });
+
+  test("react takes a ref, a message id as read shows it, and an emoji as bounded as a person's", () => {
+    const ok = (v: unknown) => z.safeParse(ReactToolInputSchema, v).success;
+    expect(ok({ ref: REF, msgId: "m3", emoji: "👀" })).toBe(true);
+    expect(ok({ ref: REF, msgId: "m3", emoji: "👀", on: false })).toBe(true);
+    expect(ok({ ref: REF, msgId: "3", emoji: "👀" })).toBe(false);
+    expect(ok({ ref: REF, msgId: "m0", emoji: "👀" })).toBe(false);
+    expect(ok({ ref: REF, msgId: "m3", emoji: "" })).toBe(false);
+    expect(ok({ ref: REF, msgId: "m3", emoji: "x".repeat(LIMITS.MAX_EMOJI + 1) })).toBe(false);
+    const listed = mcpToolList().find((t) => t.name === "react");
+    expect(listed?.inputSchema.required).toEqual(["ref", "msgId", "emoji"]);
   });
 
   test("tools/list entries carry object JSON Schemas without a dialect", () => {

@@ -303,6 +303,20 @@ export type AgentWork = z.infer<typeof AgentWorkSchema>;
 export const ReplyToSchema = z.object({ msgId: bounded(LIMITS.MAX_ANCHOR_ID) });
 export type ReplyTo = z.infer<typeof ReplyToSchema>;
 
+/**
+ * Who reacted with `emoji` in a reactions map (`reactions` or
+ * `agentReactions`): an own-property lookup, so a key such as `toString`
+ * is the text it is, never something the object inherits.
+ */
+export function reactorsOf(
+  map: Readonly<Record<string, readonly string[]>> | undefined,
+  emoji: string,
+): readonly string[] {
+  if (!map || !Object.hasOwn(map, emoji)) return [];
+  const ids = map[emoji];
+  return Array.isArray(ids) ? ids : [];
+}
+
 export const ThreadMsgSchema = z.object({
   /** Monotonic per-interaction: m1, m2, … */
   msgId: bounded(LIMITS.MAX_ANCHOR_ID),
@@ -316,6 +330,14 @@ export const ThreadMsgSchema = z.object({
   system: z.optional(z.boolean()),
   /** emoji → actorIds; micro-signals, never state. */
   reactions: z.optional(z.record(bounded(LIMITS.MAX_EMOJI), z.array(bounded(LIMITS.MAX_ACTOR_ID)))),
+  /**
+   * emoji → the people whose agent reacted (through MCP): an agent's own act,
+   * kept apart from its person's, so both may hold the same emoji. Additive:
+   * a client that does not know it shows nothing of it.
+   */
+  agentReactions: z.optional(
+    z.record(bounded(LIMITS.MAX_EMOJI), z.array(bounded(LIMITS.MAX_ACTOR_ID))),
+  ),
   /** This message answers another in the same thread (ADR-0018 §1). */
   replyTo: z.optional(ReplyToSchema),
   /** Written by an agent through MCP; the author is still its person (spec §2). */
