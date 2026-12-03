@@ -4,7 +4,7 @@
  * colors, no external resources; scripts only by nonce. (The landing page at
  * `/` is the site's own build: src/edge/landing.ts.)
  */
-import { CHROME_WEB_STORE_URL } from "@onlay/protocol";
+import { AGENT_SETUP_LINES, agentMcpUrl, CHROME_WEB_STORE_URL } from "@onlay/protocol";
 import { base64url, randomBytes } from "../directory/crypto";
 import type { Links } from "./hosts";
 
@@ -53,6 +53,10 @@ a.button { display: inline-block; margin: .5rem 0; padding: .55rem 1rem; border-
 li { margin: .35rem 0; }
 code { font: .92em ui-monospace, SFMono-Regular, Menlo, monospace; padding: .1rem .3rem;
   border: 1px solid var(--border); border-radius: 4px; }
+h3 { font-size: .95rem; margin: 1.1rem 0 .35rem; }
+pre { margin: 0 0 .5rem; padding: .6rem .75rem; overflow-x: auto; border: 1px solid var(--border);
+  border-radius: 8px; user-select: all; }
+pre code { padding: 0; border: 0; font-size: .85rem; white-space: pre; }
 `;
 
 export interface Page {
@@ -179,7 +183,25 @@ export function errorPage(
  * unpacked build from the download and update it. Static: the only value in
  * it is the deployed extension version.
  */
-export function installPage(version: string | undefined, links: Links = ONE_ORIGIN): Page {
+/** Step 2: the commands `@onlay/protocol` holds for every place that shows them, plain to copy. */
+function agentStep(service: string): string {
+  const block = (label: string, command: string) =>
+    `<h3>${label}</h3>\n<pre><code>${escapeHtml(command)}</code></pre>`;
+  return `<h2>Connect your coding agent</h2>
+<p>Connect Claude Code, Codex, or any MCP agent so @agent mentions and Edits get answered.</p>
+${block("Claude Code", AGENT_SETUP_LINES.claude)}
+${block("Codex", AGENT_SETUP_LINES.codex)}
+${block("Other agents", AGENT_SETUP_LINES.others)}
+${block("MCP URL", agentMcpUrl(service))}
+<p class="muted">Your agent prompts you to sign in the first time it connects.</p>`;
+}
+
+export function installPage(
+  version: string | undefined,
+  links: Links = ONE_ORIGIN,
+  /** The service's own origin, always absolute: an agent's MCP client needs the whole address. */
+  service = "",
+): Page {
   const latest = version ? `<p class="muted">Latest version: ${escapeHtml(version)}</p>` : "";
   return page(
     "Install Onlay",
@@ -187,6 +209,7 @@ export function installPage(version: string | undefined, links: Links = ONE_ORIG
 <p>Onlay runs in Chrome, Edge, Brave, and other Chromium browsers. Add it from the Chrome Web Store for automatic updates.</p>
 <p><a class="button" href="${CHROME_WEB_STORE_URL}">Add to Chrome</a></p>
 <p>After adding it, pin Onlay in your toolbar, click the Onlay button, and choose Sign in.</p>
+${agentStep(service)}
 <h2>Install the unpacked build</h2>
 <p>For development or manual installs, download onlay-extension.zip and load it in Developer mode.</p>
 <p><a href="/download/onlay-extension.zip">Download onlay-extension.zip</a></p>

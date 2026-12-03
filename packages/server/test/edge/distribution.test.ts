@@ -1,7 +1,7 @@
 // The public install page, the two downloads beside the web app build, and
 // the extension version /healthz reports.
 import { env } from "cloudflare:workers";
-import { HealthzResponseSchema } from "@onlay/protocol";
+import { AGENT_SETUP_LINES, agentMcpUrl, HealthzResponseSchema } from "@onlay/protocol";
 import { describe, expect, test } from "vitest";
 import { handle } from "../../src/worker";
 import { call, devSignIn, edge } from "../support/client";
@@ -43,6 +43,26 @@ describe("/install", () => {
       expect(text).not.toMatch(banned);
     // No deployed version locally: no version line.
     expect(html).not.toContain("Latest version");
+  });
+
+  test("step 2, under Add to Chrome: connect a coding agent, with the commands plain to copy", async () => {
+    const html = await (await edge("/install")).text();
+    const heading = html.indexOf("<h2>Connect your coding agent</h2>");
+    expect(heading).toBeGreaterThan(html.indexOf(">Add to Chrome</a>"));
+    expect(heading).toBeLessThan(html.indexOf("<h2>Install the unpacked build</h2>"));
+    expect(html).toContain(
+      "<p>Connect Claude Code, Codex, or any MCP agent so @agent mentions and Edits get answered.</p>",
+    );
+    // The one source every place shows: plain text in <pre>, nothing to run.
+    for (const command of [
+      AGENT_SETUP_LINES.claude,
+      AGENT_SETUP_LINES.codex,
+      AGENT_SETUP_LINES.others,
+      agentMcpUrl(ORIGIN),
+    ])
+      expect(html).toContain(`<pre><code>${command}</code></pre>`);
+    for (const label of ["Claude Code", "Codex", "Other agents", "MCP URL"])
+      expect(html).toContain(`<h3>${label}</h3>`);
   });
 
   test("names the deployed version when there is one", async () => {
