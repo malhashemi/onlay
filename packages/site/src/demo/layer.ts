@@ -28,7 +28,7 @@ import {
 } from "../overlay/strings";
 import { createThreadPanel } from "../overlay/thread";
 import { createAgent } from "./agent";
-import { agentAnsweredView, createArrivalWatch } from "./arrivals";
+import { agentAnsweredView, watchAgentAnswers } from "./arrivals";
 import { blockLabel, describeBlock, keyboardBlocks, pickTarget, resolveBlock } from "./blocks";
 import { createChords, isEditable } from "./chords";
 import { createPreviews } from "./previews";
@@ -145,7 +145,6 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
     anchor: () => (mounted ? launcher.element.getBoundingClientRect() : null),
     onGone: () => placeToast(),
   });
-  const arrivals = createArrivalWatch();
   function placeToast(): void {
     if (toastEl.hidden) return;
     const r = toastEl.getBoundingClientRect();
@@ -710,19 +709,19 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
     // A new needs-you announces itself once.
     if (needs > lastNeeds) launcher.ping();
     lastNeeds = needs;
-    // The agent answered a thread the visitor is not looking at: its card rises.
-    const looking = thread.isOpen() ? thread.currentId() : null;
-    const news = arrivals.answered(store.items()).filter((i) => i.id !== looking);
-    const newest = news.at(-1);
-    if (newest) {
-      const id = newest.id;
-      arrival.show(agentAnsweredView(newest, you), () => openThread(id, true));
-      placeToast();
-    }
     reflow();
   }
   const unsubscribe = store.subscribe(sync);
   sync();
+  // The agent answered a thread the visitor is not looking at: its card rises.
+  const unwatch = watchAgentAnswers(store, {
+    looking: () => (thread.isOpen() ? thread.currentId() : null),
+    show: (item) => {
+      if (!mounted) return;
+      arrival.show(agentAnsweredView(item, you), () => openThread(item.id, true));
+      placeToast();
+    },
+  });
 
   /** Close every surface and forget everything typed and not sent. */
   function closeAll(): void {
@@ -764,6 +763,7 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
       closeAll();
       surfaceSubs.length = 0;
       unsubscribe();
+      unwatch();
       // Every preview comes off: the page is the visitor's own Onlay's now.
       previews.clear();
       life.abort();

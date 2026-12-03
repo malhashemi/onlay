@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { BlockAnchor } from "../overlay/model";
 import { createAgent } from "./agent";
-import { agentAnsweredView, createArrivalWatch } from "./arrivals";
+import { agentAnsweredView, createArrivalWatch, watchAgentAnswers } from "./arrivals";
 import { preparedVariants } from "./programs";
 import { createStore } from "./store";
 
@@ -81,5 +81,26 @@ describe("the demo's arrivals", () => {
     advance(400);
     const watch = createArrivalWatch();
     expect(watch.answered(store.items())).toEqual([]);
+  });
+
+  test("the card is told once the answer is whole, so it quotes the agent's message", async () => {
+    const { store, advance } = setup();
+    const shown: string[] = [];
+    let looking: string | null = null;
+    const you = { name: "You", initials: "Y", tint: "" };
+    watchAgentAnswers(store, {
+      looking: () => looking,
+      show: (item) => shown.push(agentAnsweredView(item, you).body),
+    });
+    store.edit(HEADLINE, { intent: "Plainer", method: "variant-set", count: 2 });
+    advance(400);
+    await Promise.resolve();
+    expect(shown).toEqual([WORDS.variants]);
+    // Looking at it: nothing.
+    const second = store.edit(HEADLINE, { intent: "Warmer", method: "variant-set", count: 1 });
+    looking = second.id;
+    advance(400);
+    await Promise.resolve();
+    expect(shown).toHaveLength(1);
   });
 });

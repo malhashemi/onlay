@@ -6,6 +6,7 @@ import type { ArrivalView } from "../overlay/arrival";
 import type { Person } from "../overlay/dom";
 import type { AgentWork, Item } from "../overlay/model";
 import { ARRIVAL } from "../overlay/strings";
+import type { DemoStore } from "./store";
 
 /** Watches the store's items for an agent's answer that has just come. */
 export function createArrivalWatch(): {
@@ -29,6 +30,36 @@ export function createArrivalWatch(): {
       last.clear();
     },
   };
+}
+
+/**
+ * Tells `show` of each answer the agent gives to a thread the visitor is not
+ * looking at. The store says "answered" with the Variants and adds the agent's
+ * message right after, in the same turn: the card is told once that turn is
+ * over, so it quotes the message.
+ */
+export function watchAgentAnswers(
+  store: Pick<DemoStore, "items" | "get" | "subscribe">,
+  deps: {
+    /** The thread in front of the visitor, if any. */
+    looking(): string | null;
+    show(item: Item): void;
+    defer?(fn: () => void): void;
+  },
+): () => void {
+  const watch = createArrivalWatch();
+  const defer = deps.defer ?? ((fn: () => void) => queueMicrotask(fn));
+  const look = (): void => {
+    const newest = watch.answered(store.items()).at(-1);
+    if (!newest) return;
+    const id = newest.id;
+    defer(() => {
+      const item = store.get(id);
+      if (item && deps.looking() !== id) deps.show(item);
+    });
+  };
+  look();
+  return store.subscribe(look);
 }
 
 /** The card for an agent's answer, as the extension words it for its own person. */

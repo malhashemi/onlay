@@ -109,20 +109,25 @@ test("the demo agent's answer rises as an arrival card when its thread is not in
   await page.locator("#headline").click();
   const composer = page.locator('.composer-window[role="dialog"][aria-label="Edit"]');
   await composer.getByRole("button", { name: "Variants", exact: true }).click();
+  await composer.getByPlaceholder("Describe the edit for the agent…").fill("Plainer, please");
   await composer.getByRole("button", { name: "Generate variants", exact: true }).click();
-  const panel = page.locator(".thread-panel");
+  const panel = page.locator("[data-onlay-demo] .thread-panel");
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Close", exact: true }).click();
   await expect(panel).toBeHidden();
 
   // The agent answers: the card rises from the launcher, in the product's words.
-  const card = page.locator(".arrival-card");
+  const card = page.locator("[data-onlay-demo] .arrival-card");
   await expect(card).toBeVisible();
   await expect(card.locator(".arrival-title")).toHaveText("Your agent answered");
+  // It quotes the agent's message, not the Edit's intent.
+  await expect(card.locator(".arrival-line")).toHaveText(/^Posted Variants for this headline\./);
   await expect(card.locator(".reason-icon")).toHaveAttribute("aria-label", "agent answered");
-  await expect(page.locator(".arrival-live")).toHaveText(/^Onlay: Your agent answered\./);
+  await expect(page.locator("[data-onlay-demo] .arrival-live")).toHaveText(
+    /^Onlay: Your agent answered\./,
+  );
   // Risen above the launcher, and it never took focus.
-  const orb = await page.locator(".orb").boundingBox();
+  const orb = await page.locator("[data-onlay-demo] .orb").boundingBox();
   const box = await card.boundingBox();
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(orb?.y ?? 0);
   expect(
@@ -149,10 +154,11 @@ test("the demo says nothing when the visitor is looking at the thread the agent 
   await page.locator("#headline").click();
   const composer = page.locator('.composer-window[role="dialog"][aria-label="Edit"]');
   await composer.getByRole("button", { name: "Variants", exact: true }).click();
+  await composer.getByPlaceholder("Describe the edit for the agent…").fill("Plainer, please");
   await composer.getByRole("button", { name: "Generate variants", exact: true }).click();
-  const panel = page.locator(".thread-panel");
+  const panel = page.locator("[data-onlay-demo] .thread-panel");
   await expect(panel.locator(".msg").getByText("Posted Variants for this headline.")).toBeVisible();
-  await expect(page.locator(".arrival-card")).toBeHidden();
+  await expect(page.locator("[data-onlay-demo] .arrival-card")).toBeHidden();
   await context.close();
 });
 
