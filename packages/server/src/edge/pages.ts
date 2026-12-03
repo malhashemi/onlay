@@ -198,9 +198,9 @@ ${block("MCP URL", agentMcpUrl(service))}
 
 export function installPage(
   version: string | undefined,
-  links: Links = ONE_ORIGIN,
+  links: Links,
   /** The service's own origin, always absolute: an agent's MCP client needs the whole address. */
-  service = "",
+  service: string,
 ): Page {
   const latest = version ? `<p class="muted">Latest version: ${escapeHtml(version)}</p>` : "";
   return page(

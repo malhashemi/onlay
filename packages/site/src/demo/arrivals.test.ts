@@ -75,6 +75,24 @@ describe("the demo's arrivals", () => {
     });
   });
 
+  test("an answer that adds only a variant quotes nothing: never an earlier answer", async () => {
+    const { store, advance } = setup();
+    const shown: string[] = [];
+    const you = { name: "You", initials: "Y", tint: "" };
+    watchAgentAnswers(store, {
+      looking: () => null,
+      show: (item, since) => shown.push(agentAnsweredView(item, you, since).body),
+    });
+    const edit = store.edit(HEADLINE, { intent: "Plainer", method: "variant-set", count: 1 });
+    advance(400);
+    await Promise.resolve();
+    expect(shown).toEqual([WORDS.variants]);
+    store.askMore(edit.id);
+    advance(400);
+    await Promise.resolve();
+    expect(shown).toEqual([WORDS.variants, ""]);
+  });
+
   test("a thread answered before the watch saw it is not news", () => {
     const { store, advance } = setup();
     store.edit(HEADLINE, { intent: "Plainer", method: "variant-set", count: 2 });
@@ -90,7 +108,7 @@ describe("the demo's arrivals", () => {
     const you = { name: "You", initials: "Y", tint: "" };
     watchAgentAnswers(store, {
       looking: () => looking,
-      show: (item) => shown.push(agentAnsweredView(item, you).body),
+      show: (item, since) => shown.push(agentAnsweredView(item, you, since).body),
     });
     store.edit(HEADLINE, { intent: "Plainer", method: "variant-set", count: 2 });
     advance(400);

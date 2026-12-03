@@ -1131,12 +1131,19 @@ html.js .film-frame:not(.is-playing) .film-play {
   color: var(--muted-foreground);
   font-size: var(--text-sm);
 }
+/* One row at every width: on a narrow card the labels sit closer, and scroll
+   sideways before any of them drops to a row of its own. */
 .tabs {
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0 var(--space-5);
   border-bottom: var(--hair);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 .tab-radio {
   position: absolute;
@@ -1144,6 +1151,8 @@ html.js .film-frame:not(.is-playing) .film-play {
   pointer-events: none;
 }
 .tab {
+  flex: none;
+  white-space: nowrap;
   padding: 0.5rem 0 0.65rem;
   margin-bottom: -1px;
   cursor: pointer;
@@ -1705,6 +1714,9 @@ html[data-demo="sim"] .invite-orb:hover {
   }
 }
 @media (max-width: 560px) {
+  .tabs {
+    gap: 0 var(--space-3);
+  }
   .mast-app {
     display: none;
   }

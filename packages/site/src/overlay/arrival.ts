@@ -222,8 +222,12 @@ export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {
     // Said once, politely; the card itself never takes focus.
     live.textContent = arrivalSpoken(view);
     left = ARRIVAL_MS;
+    // The time-left line stands still under reduced motion; the card still goes at its time.
+    const calm =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     lineAnim =
-      typeof line.animate === "function"
+      !calm && typeof line.animate === "function"
         ? line.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], {
             duration: ARRIVAL_MS,
             easing: "linear",

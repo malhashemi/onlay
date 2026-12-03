@@ -12,9 +12,12 @@ import type { DemoStore } from "./store";
 export function createArrivalWatch(): {
   /** The items answered since the last look, newest last. */
   answered(items: readonly Item[]): Item[];
+  /** How many messages the thread held before its latest answer began. */
+  before(id: string): number;
   reset(): void;
 } {
   const last = new Map<string, AgentWork | undefined>();
+  const held = new Map<string, number>();
   return {
     answered(items) {
       const out: Item[] = [];
@@ -22,28 +25,33 @@ export function createArrivalWatch(): {
         const before = last.get(item.id);
         if (item.agentWork === "answered" && before !== undefined && before !== "answered")
           out.push(item);
+        // The thread as it stood while the answer was still owed.
+        if (item.agentWork !== "answered") held.set(item.id, item.thread.length);
         last.set(item.id, item.agentWork);
       }
       return out;
     },
+    before: (id) => held.get(id) ?? 0,
     reset() {
       last.clear();
+      held.clear();
     },
   };
 }
 
 /**
  * Tells `show` of each answer the agent gives to a thread the visitor is not
- * looking at. The store says "answered" with the Variants and adds the agent's
- * message right after, in the same turn: the card is told once that turn is
- * over, so it quotes the message.
+ * looking at, with how many messages the thread held before that answer. The
+ * store says "answered" with the Variants and adds the agent's message right
+ * after, in the same turn: the card is told once that turn is over, so it
+ * quotes the message this answer added, and nothing when it added none.
  */
 export function watchAgentAnswers(
   store: Pick<DemoStore, "items" | "get" | "subscribe">,
   deps: {
     /** The thread in front of the visitor, if any. */
     looking(): string | null;
-    show(item: Item): void;
+    show(item: Item, since: number): void;
     defer?(fn: () => void): void;
   },
 ): () => void {
@@ -53,9 +61,10 @@ export function watchAgentAnswers(
     const newest = watch.answered(store.items()).at(-1);
     if (!newest) return;
     const id = newest.id;
+    const since = watch.before(id);
     defer(() => {
       const item = store.get(id);
-      if (item && deps.looking() !== id) deps.show(item);
+      if (item && deps.looking() !== id) deps.show(item, since);
     });
   };
   look();
@@ -63,8 +72,12 @@ export function watchAgentAnswers(
 }
 
 /** The card for an agent's answer, as the extension words it for its own person. */
-export function agentAnsweredView(item: Item, self: Person): ArrivalView {
-  const said = [...item.thread].reverse().find((m) => m.agent && !m.deleted);
+export function agentAnsweredView(item: Item, self: Person, since = 0): ArrivalView {
+  // Only what this answer said: an answer of Variants alone quotes nothing.
+  const said = item.thread
+    .slice(since)
+    .reverse()
+    .find((m) => m.agent && !m.deleted);
   return {
     title: arrivalHeadline({
       because: "agent-answered",
@@ -73,7 +86,7 @@ export function agentAnsweredView(item: Item, self: Person): ArrivalView {
       own: true,
     }),
     because: "agent-answered",
-    body: said?.text ?? item.change?.intent ?? "",
+    body: said?.text ?? "",
     where: ARRIVAL.onThisPage,
     person: self,
   };

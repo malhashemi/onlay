@@ -716,9 +716,9 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
   // The agent answered a thread the visitor is not looking at: its card rises.
   const unwatch = watchAgentAnswers(store, {
     looking: () => (thread.isOpen() ? thread.currentId() : null),
-    show: (item) => {
+    show: (item, since) => {
       if (!mounted) return;
-      arrival.show(agentAnsweredView(item, you), () => openThread(item.id, true));
+      arrival.show(agentAnsweredView(item, you, since), () => openThread(item.id, true));
       placeToast();
     },
   });
