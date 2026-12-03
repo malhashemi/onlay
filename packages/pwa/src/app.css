@@ -744,6 +744,19 @@ textarea.field {
   flex-wrap: wrap;
   font-size: var(--text-sm);
 }
+/* The space name gives way; header controls keep their labels whole. */
+.who-space {
+  min-width: 0;
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-chips .resolve-pill,
+.detail-chips .follow-pill,
+.detail-chips .state-chip {
+  white-space: nowrap;
+}
 .who-name {
   font-weight: var(--weight-medium);
 }

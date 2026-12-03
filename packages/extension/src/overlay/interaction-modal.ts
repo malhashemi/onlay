@@ -424,19 +424,24 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
       return;
     }
     const spec = KINDS[s.kind];
+    // Two groups: what it is (gives way, the space name first) and what you can
+    // do (whole buttons, never broken; they move to a line of their own).
+    const meta = el("div", "im-meta");
+    const tools = el("div", "im-tools");
+    head.append(meta, tools);
     const kindChip = el("span", `chip chip-kind ${spec.cls}`);
     kindChip.append(icon(spec.glyph, "icon-sm"), el("span", undefined, spec.label));
     stateChipEl = el("span", undefined, s.state);
     paintStateChip();
-    head.append(kindChip, stateChipEl);
+    meta.append(kindChip, stateChipEl);
     // Why it needs the reader, as the Inbox says it (beside the state chip).
     reasonSlot = el("span", "because");
-    head.appendChild(reasonSlot);
+    meta.appendChild(reasonSlot);
     const work = agentWorkStatus(s.agentWork);
-    if (work) head.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
+    if (work) meta.appendChild(el("span", "dim", AGENT_WORK_LABEL[work]));
     const stakes = isAsk(s) ? s.ask.stakes : undefined;
     if (stakes === "careful" || stakes === "dangerous") {
-      head.appendChild(el("span", `chip chip-stakes-${stakes}`, stakes));
+      meta.appendChild(el("span", `chip chip-stakes-${stakes}`, stakes));
     }
 
     const who = el("div", "im-who");
@@ -450,9 +455,16 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
       who.appendChild(stack);
       who.appendChild(el("span", "name dim", waited.map((id) => personOf(id).name).join(", ")));
     }
-    head.appendChild(who);
-    if (app.multiSpace() && ref) head.appendChild(microLabel(app.space(ref.spaceId)?.name ?? ""));
-    head.appendChild(microLabel(ageLabel(s.createdAt)));
+    meta.appendChild(who);
+    if (app.multiSpace() && ref) {
+      // The space name is what gives way: cut with an ellipsis, all of it in the tooltip.
+      const name = app.space(ref.spaceId)?.name ?? "";
+      const spaceLabel = microLabel(name);
+      spaceLabel.classList.add("im-space");
+      spaceLabel.title = name;
+      meta.appendChild(spaceLabel);
+    }
+    meta.appendChild(microLabel(ageLabel(s.createdAt)));
     if (deps.onFullView) {
       const max = el("button", "btn ghost sm im-max") as HTMLButtonElement;
       max.type = "button";
@@ -464,11 +476,11 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
         setOpen(false);
         deps.onFullView?.(id);
       });
-      head.appendChild(max);
+      tools.appendChild(max);
     }
     // Copy for agent (spec §9): a pointer, never the thread's text.
     if (changedSince(copiedStore(), app, { ...s, spaceId: r.spaceId }))
-      head.appendChild(el("span", "dim", CHANGED_SINCE_COPIED));
+      tools.appendChild(el("span", "dim", CHANGED_SINCE_COPIED));
     const copyAgent = el("button", "btn ghost sm", COPY_COPY.action) as HTMLButtonElement;
     copyAgent.type = "button";
     copyAgent.addEventListener("click", (e) => {
@@ -476,10 +488,10 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
       const item = { ...s, spaceId: r.spaceId };
       void copyAndRemember(app, itemText(app, item), [item]);
     });
-    head.appendChild(copyAgent);
+    tools.appendChild(copyAgent);
     // Unfollow / Follow: the reader's own choice for this thread, shown once known.
     followSlot = el("span", "follow-slot");
-    head.appendChild(followSlot);
+    tools.appendChild(followSlot);
     paintHeadExtras();
     // Share (members only; a guest never shares): the same section as the side panel.
     const member = !app.isGuest(r.spaceId);
@@ -493,11 +505,11 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
         shareJustOpened = shareOpen;
         render();
       });
-      head.appendChild(shareBtn);
+      tools.appendChild(shareBtn);
     }
     const closeBtn = el("button", "btn ghost sm", "Close");
     closeBtn.addEventListener("click", () => setOpen(false));
-    head.appendChild(closeBtn);
+    tools.appendChild(closeBtn);
     modal.appendChild(head);
 
     /* ── context strip: place · page link · full view ── */

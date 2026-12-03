@@ -45,7 +45,11 @@ people whose agent reacted, additive on the wire; `int-react` journals
 (it only renews the holder's lease), pays no share debt, clears no mention or
 new reply, marks nothing seen and follows nothing; a person and their agent
 may both hold one emoji, and a click on an agent's chip toggles the person's
-own. `read` shows each message's reactions, an agent's marked `(agent)`. The
+own. Every reaction lookup is an own-property lookup (`reactorsOf`,
+`@onlay/protocol`), so a key such as `toString` is only the text it is, and
+a message holds at most `LIMITS.MAX_REACTION_EMOJI` (32) distinct emoji,
+people's and agents' together (`conflict`/`reaction-cap`; joining, repeating
+or removing one already there always works). `read` shows each message's reactions, an agent's marked `(agent)`. The
 requester's own agent may take an item; a
 teammate's agent only with `onBehalf: true`, when its person asked. While a
 lease holds, another person's agent cannot write to the item at all (`held`).
@@ -62,8 +66,10 @@ per list, and `after: <ref>` continues a list) · `read` (`before: <msgId>`
 pages back through a long thread) · `read_markup` (`selector`, `offset`,
 `limit` ≤ 20,000 chars) · `look` · `take` / `release` · `reply` ·
 `react` (`msgId` as `read` shows it, an emoji bounded like a person's,
-`on`; the agent's own reaction, admitted, held and rate-counted like a
-`reply`; a repeat changes nothing and says so) ·
+`on`; the agent's own reaction, admitted exactly where its `reply` is (not
+on a dropped or superseded item, `closed`), never on a system note
+(`invalid`/`system-note`), held and rate-counted like a `reply`; a repeat
+changes nothing and says so; the plugin reads an item before it reacts) ·
 `post_variants` (mutation programs, validated per op against the rule the
 engine applies on every page, `staticOpRefusal` in `@onlay/protocol`
 `program-rules.ts`; `reviseVariantId`; `clientId`) ·
@@ -1136,7 +1142,8 @@ every later request, upgrade and control except a repeated purge is
 
 From `packages/protocol/src/limits.ts` and the server: inbound socket frames
 16,384 chars (outbound 1 MiB); 5,000 live interactions per space
-(`conflict`/`space-full`); 500 messages per thread; 50 shares per interaction;
+(`conflict`/`space-full`); 500 messages per thread; 32 distinct reaction emoji
+per message; 50 shares per interaction;
 50 spaces per person: creating a workspace or joining one counts member spaces only
 (personal included; `conflict`/`space-limit`, and an invitation waits, marked, until a
 sign-in with room), a share that would make someone a guest counts member and guest

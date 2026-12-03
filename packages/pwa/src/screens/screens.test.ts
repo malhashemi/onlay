@@ -248,6 +248,22 @@ describe("thread", () => {
     screen.dispose?.();
   });
 
+  test("the header's space name gives way, its full text in the tooltip", async () => {
+    const me = meWith("member");
+    me.spaces.push({
+      id: "s_tttttttttttttttttttt",
+      kind: "workspace",
+      name: "other",
+      role: "member",
+    });
+    const { screen } = mount(me, threadServer(), (ctx) => threadScreen(ctx, S, IID));
+    await settleUntil(() => screen.node.querySelector(".who-line") !== null);
+    const space = screen.node.querySelector(".who-line .who-space") as HTMLElement | null;
+    expect(space?.textContent).toBe("acme");
+    expect(space?.title).toBe("acme");
+    screen.dispose?.();
+  });
+
   test("an agent-written message is not offered for editing", async () => {
     const { screen } = mount(meWith("member"), threadServer(), (ctx) => threadScreen(ctx, S, IID));
     await settle();

@@ -124,7 +124,10 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
   const follow = el("button", "btn ghost sm follow-btn") as HTMLButtonElement;
   follow.type = "button";
   follow.style.display = "none";
-  head.append(title, reanchor, freshLook, copyAgent, follow, share, close);
+  // Whole buttons, never broken: they move to a line of their own when the panel is narrow.
+  const tools = el("div", "card-tools");
+  tools.append(reanchor, freshLook, copyAgent, follow, share, close);
+  head.append(title, tools);
   follow.addEventListener("click", (e) => {
     if (!e.isTrusted || currentId === null || !deps.follow || follow.disabled) return;
     const s = app.byId(currentId);

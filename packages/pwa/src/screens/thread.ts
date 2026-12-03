@@ -435,7 +435,12 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
     const whoLine = el("div", "who-line");
     whoLine.append(avatar(author, "sm"), el("span", "who-name", author.name));
     const space = spaceOf(ctx, spaceId);
-    if (space && ctx.me.spaces.length > 1) whoLine.append(el("span", "detail-age", space.name));
+    if (space && ctx.me.spaces.length > 1) {
+      // The space name gives way: cut with an ellipsis, all of it in the tooltip.
+      const spaceName = el("span", "detail-age who-space", space.name);
+      spaceName.title = space.name;
+      whoLine.append(spaceName);
+    }
     if (s.waitingOn.length > 0) {
       whoLine.append(el("span", "who-arrow", "→"));
       for (const wid of s.waitingOn) whoLine.append(avatar(who(wid), "sm"));

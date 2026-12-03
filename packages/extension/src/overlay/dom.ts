@@ -567,9 +567,17 @@ textarea.input { min-height: 54px; }
 }
 @media (prefers-reduced-motion: reduce) { .interaction-modal { animation: none; } }
 .im-head {
-  display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 14px;
   border-bottom: 1px solid var(--border-soft);
 }
+/* What it is gives way (the space name first, then the author's name); what
+   you can do keeps whole buttons and moves to a line of its own. */
+.im-meta { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.im-meta > * { flex: none; white-space: nowrap; }
+.im-meta > .im-who { flex: 0 1 auto; }
+.im-meta > .im-space { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
+.im-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+.im-tools .btn, .im-tools .dim { white-space: nowrap; }
 .im-who { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
 .im-who .name { font-weight: var(--weight-semibold); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .im-who .arrow { color: var(--text-mute); flex: none; }
@@ -636,6 +644,9 @@ textarea.input { min-height: 54px; }
   border-bottom: 1px solid var(--border-soft);
 }
 .card-head .title { font-weight: var(--weight-bold); flex: 1; }
+.thread-panel > .card-head { flex-wrap: wrap; row-gap: 6px; }
+.card-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+.card-tools .btn { white-space: nowrap; }
 .card-body { padding: 10px 11px; display: flex; flex-direction: column; gap: 10px;
   overflow-y: auto; }
 .row { display: flex; align-items: center; gap: 7px; }

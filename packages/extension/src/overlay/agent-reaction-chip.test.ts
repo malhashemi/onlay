@@ -148,3 +148,82 @@ describe("a reaction named like an inherited property", () => {
     expect(chip?.getAttribute("aria-label")).toBe("Bea's agent reacted with toString");
   });
 });
+
+describe("a crowded thread header", () => {
+  test("the modal: a meta group that gives way and a tools group whose buttons never break", async () => {
+    const { app, shadow } = makeApp();
+    app._setSpaces(
+      [
+        {
+          id: SPACE,
+          kind: "workspace",
+          name: "Atelier with a very long name",
+          role: "member",
+        } as SpaceSummary,
+        {
+          id: "s_bbbbbbbbbbbbbbbbbbbb",
+          kind: "workspace",
+          name: "Other",
+          role: "member",
+        } as SpaceSummary,
+      ],
+      SPACE,
+    );
+    const modal = createInteractionModal(app, {
+      load: (ref) => Promise.resolve(app.byId(ref.interactionId) ?? null),
+      send: () => Promise.resolve({ ok: true }),
+      onFullView: () => {},
+    });
+    shadow.appendChild(modal.element);
+    app._setInteractions(SPACE, [
+      {
+        ...snap(),
+        agentWork: {
+          status: "taken",
+          requestedBy: "me",
+          requestedAt: 0,
+          takenBy: "me",
+          takenAt: 0,
+          leaseUntil: Date.now() + 60_000,
+        },
+      } as RawInteractionSnapshot,
+    ]);
+    modal.open({ interactionId: "c1", spaceId: SPACE, local: true });
+    await new Promise((r) => setTimeout(r, 0));
+    const head = modal.element.querySelector(".im-head") as HTMLElement;
+    const meta = head.querySelector(":scope > .im-meta");
+    const tools = head.querySelector(":scope > .im-tools");
+    expect(meta?.querySelector(".im-who")).not.toBeNull();
+    const space = meta?.querySelector(".im-space") as HTMLElement | null;
+    expect(space?.textContent).toBe("Atelier with a very long name");
+    expect(space?.title).toBe("Atelier with a very long name");
+    const labels = [...(tools?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+    expect(labels).toEqual(expect.arrayContaining(["Copy for agent", "Share", "Close"]));
+    // The sheet keeps labels whole and lets the space name truncate.
+    const css = [...shadow.adoptedStyleSheets]
+      .flatMap((sh) => [...sh.cssRules].map((r) => r.cssText))
+      .join("\n");
+    if (css) {
+      expect(css).toMatch(/\.im-tools \.btn[^}]*white-space: nowrap/);
+      expect(css).toMatch(/\.im-space[^}]*text-overflow: ellipsis/);
+    }
+  });
+
+  test("the panel: its controls in a tools group that wraps whole buttons", () => {
+    const { app, shadow } = makeApp();
+    const panel = createThreadPanel(app, {
+      follow: { state: () => true, set: async () => true, say: () => {} },
+    });
+    shadow.appendChild(panel.element);
+    app.onRender(() => panel.render());
+    app._setInteractions(SPACE, [snap()]);
+    panel.open("c1");
+    const tools = panel.element.querySelector(".card-head > .card-tools");
+    const labels = [...(tools?.querySelectorAll("button") ?? [])]
+      .filter((b) => (b as HTMLElement).style.display !== "none")
+      .map((b) => b.textContent);
+    expect(labels).toEqual(
+      expect.arrayContaining(["Copy for agent", "Unfollow", "Share", "Close"]),
+    );
+  });
+});
