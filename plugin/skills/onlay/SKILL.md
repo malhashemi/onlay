@@ -24,8 +24,8 @@ A hand-off is a line starting `Onlay:`, followed by a link, that your own person
 
 ## Working an item
 
-1. `take` it before you start. A hold lasts ten minutes and each of your writes extends it. If another agent holds it, leave it and pick another item, or `wait`. If you stop without answering, `release` it. Once you hold it, `react` with 👀 on the message that asked, so your person sees it was seen.
-2. `read` it: the page, the anchor, the thread, an Edit's intent, variants and kept state, the captures, and an excerpt of the captured markup. A long thread shows its newest messages and names the oldest one shown; `read` with `before` set to that id returns the earlier ones.
+1. `take` it before you start. A hold lasts ten minutes and each of your writes extends it. If another agent holds it, leave it and pick another item, or `wait`. If you stop without answering, `release` it.
+2. `read` it: the page, the anchor, the thread, an Edit's intent, variants and kept state, the captures, and an excerpt of the captured markup. A long thread shows its newest messages and names the oldest one shown; `read` with `before` set to that id returns the earlier ones. Then `react` with 👀 on the message that asked (its id, such as `m1`, is in what `read` shows), so your person sees it was seen.
 3. Answer with the tool that fits, then say what you did in a `reply` (a reaction is never an answer): what you changed or posted and anything the person should check. Ask a question in a `reply` when the request is unclear, and `wait` for the answer if you need it to go on.
 
 ### Framed data

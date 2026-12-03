@@ -77,10 +77,14 @@ export function arrivalFallbackBody(because: string | undefined): string {
 export function headlineParts(
   title: string,
   because: string | undefined,
+  /** An agent's reaction: the phrase is `'s agent reacted with`. */
+  agent?: boolean,
 ): { lead: string; keep: string } {
   if (because !== "reaction") return { lead: title, keep: "" };
-  const agentAt = title.lastIndexOf(AGENT_REACTED);
-  const at = agentAt > 0 ? agentAt : title.lastIndexOf(REACTED);
+  // The headline's own phrase is its last one, whatever the name holds.
+  const last = title.lastIndexOf(REACTED);
+  const owner = AGENT_REACTED.length - REACTED.length;
+  const at = agent && title.slice(0, last).endsWith("'s agent") ? last - owner : last;
   return at > 0 ? { lead: title.slice(0, at), keep: title.slice(at) } : { lead: title, keep: "" };
 }
 

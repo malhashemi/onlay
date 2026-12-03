@@ -55,11 +55,28 @@ describe("an agent's reaction's words", () => {
   });
 
   test("cut for length, the name gives way right before 's", () => {
-    expect(headlineParts("Bea's agent reacted with 👀", "reaction")).toEqual({
+    expect(headlineParts("Bea's agent reacted with 👀", "reaction", true)).toEqual({
       lead: "Bea",
       keep: "'s agent reacted with 👀",
     });
-    expect(headlineParts("Your agent reacted with 👀", "reaction")).toEqual({
+    expect(headlineParts("Your agent reacted with 👀", "reaction", true)).toEqual({
+      lead: "Your agent",
+      keep: " reacted with 👀",
+    });
+  });
+});
+
+describe("a reaction headline whose name holds a reaction phrase", () => {
+  test("is cut at its own last phrase, the agent's only when it was an agent", () => {
+    expect(headlineParts("Al's agent reacted with X reacted with 👀", "reaction")).toEqual({
+      lead: "Al's agent reacted with X",
+      keep: " reacted with 👀",
+    });
+    expect(headlineParts("Bo reacted with Y's agent reacted with 👀", "reaction", true)).toEqual({
+      lead: "Bo reacted with Y",
+      keep: "'s agent reacted with 👀",
+    });
+    expect(headlineParts("Your agent reacted with 👀", "reaction", true)).toEqual({
       lead: "Your agent",
       keep: " reacted with 👀",
     });

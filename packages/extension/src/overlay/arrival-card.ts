@@ -295,7 +295,7 @@ export function createArrivalCard(deps: ArrivalCardDeps): ArrivalCard {
     if (mark) head.appendChild(mark);
     // Cut to fit, a reaction's name gives way before ` reacted with {emoji}` does.
     const title = el("div", "arrival-title");
-    const parts = headlineParts(item.title, item.because);
+    const parts = headlineParts(item.title, item.because, item.agent === true);
     if (parts.keep === "") title.textContent = item.title;
     else
       title.append(el("span", "arrival-name", parts.lead), el("span", "arrival-keep", parts.keep));

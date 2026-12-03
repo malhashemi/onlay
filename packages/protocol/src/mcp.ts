@@ -255,7 +255,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   {
     name: "react",
     description:
-      "Reacts to one message in the item's thread with an emoji, marked as your agent's (your person's own reactions stay theirs). React with 👀 when you take an item, to show it was seen. A reaction is never an answer: still reply. Pass `on: false` to take it off.",
+      "Reacts to one message in the item's thread with an emoji, marked as your agent's (your person's own reactions stay theirs). Once you have taken and read an item, react with 👀 on the message that asked, to show it was seen. A reaction is never an answer: still reply. Pass `on: false` to take it off.",
     inputSchema: ReactToolInputSchema,
   },
   {
