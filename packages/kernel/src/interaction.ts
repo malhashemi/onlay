@@ -614,13 +614,34 @@ export function deleteMessage(
   return { state: { ...s, thread }, deleted: true };
 }
 
-/** Idempotent reaction toggle — micro-signals, never state. */
+/**
+ * Idempotent reaction toggle — micro-signals, never state. An agent's
+ * reaction (`agent`) is its own act: kept apart from its person's
+ * (`agentReactions`), it pays none of the person's debts (a share stays
+ * unseen) and answers no agent work; it only renews the holder's lease.
+ */
 export function react(
   s: InteractionState,
-  input: { msgId: string; actorId: string; emoji: string; on: boolean },
+  input: { msgId: string; actorId: string; emoji: string; on: boolean; agent?: boolean },
+  now?: number,
 ): InteractionState {
   const msg = s.thread.find((m) => m.msgId === input.msgId);
   if (!msg || msg.deleted) return s;
+  if (input.agent) {
+    const before = msg.agentReactions?.[input.emoji] ?? [];
+    if (input.on === before.includes(input.actorId)) return s;
+    const ids = input.on ? [...before, input.actorId] : before.filter((a) => a !== input.actorId);
+    const agentReactions = { ...(msg.agentReactions ?? {}) };
+    if (ids.length) agentReactions[input.emoji] = ids;
+    else delete agentReactions[input.emoji];
+    const thread = s.thread.map((m) => {
+      if (m.msgId !== input.msgId) return m;
+      const { agentReactions: _gone, ...rest } = m;
+      return Object.keys(agentReactions).length ? { ...rest, agentReactions } : rest;
+    });
+    const next = { ...s, thread };
+    return now === undefined ? next : renewAgentLease(next, input.actorId, now);
+  }
   const prev = msg.reactions?.[input.emoji] ?? [];
   const has = prev.includes(input.actorId);
   if (input.on === has) return s;
@@ -1350,6 +1371,8 @@ export type InteractionJournalEntry =
       actorId: string;
       emoji: string;
       on: boolean;
+      /** An agent's reaction (through MCP); an older journal never has it. */
+      agent?: true;
     }
   | { k: "int-answer"; ts: number; id: string; answer: AskAnswer }
   | { k: "int-resolve"; ts: number; id: string; actorId: string; actorKind: "human" | "agent" }
@@ -1515,7 +1538,7 @@ export function replayInteractions(
         out.set(e.id, deleteMessage(prev, { msgId: e.msgId, actorId: e.actorId }, e.ts).state);
         break;
       case "int-react":
-        out.set(e.id, react(prev, e));
+        out.set(e.id, react(prev, e, e.ts));
         break;
       case "int-answer":
         out.set(

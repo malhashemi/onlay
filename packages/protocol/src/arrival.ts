@@ -16,6 +16,8 @@ export interface ArrivalWords {
   own?: boolean;
   /** A reaction's emoji. */
   emoji?: string;
+  /** The person's agent did it (an agent's reaction). */
+  agent?: boolean;
 }
 
 /**
@@ -26,6 +28,8 @@ export const ARRIVAL_STAND_IN = "Someone";
 
 /** What a reaction's headline keeps whole when it is cut: the name gives way first. */
 const REACTED = " reacted with ";
+/** The same for another person's agent: the name gives way right before `'s`. */
+const AGENT_REACTED = "'s agent reacted with ";
 
 /**
  * The headline: `{name} replied`, `{name} mentioned you`, `Your agent
@@ -35,6 +39,10 @@ const REACTED = " reacted with ";
 export function arrivalHeadline(w: ArrivalWords): string {
   switch (w.because) {
     case "reaction":
+      if (w.agent)
+        return w.own
+          ? `Your agent${REACTED}${w.emoji ?? ""}`
+          : `${w.name}${AGENT_REACTED}${w.emoji ?? ""}`;
       return `${w.name}${REACTED}${w.emoji ?? ""}`;
     case "mentioned":
       return `${w.name} mentioned you`;
@@ -70,7 +78,9 @@ export function headlineParts(
   title: string,
   because: string | undefined,
 ): { lead: string; keep: string } {
-  const at = because === "reaction" ? title.lastIndexOf(REACTED) : -1;
+  if (because !== "reaction") return { lead: title, keep: "" };
+  const agentAt = title.lastIndexOf(AGENT_REACTED);
+  const at = agentAt > 0 ? agentAt : title.lastIndexOf(REACTED);
   return at > 0 ? { lead: title.slice(0, at), keep: title.slice(at) } : { lead: title, keep: "" };
 }
 

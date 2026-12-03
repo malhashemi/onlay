@@ -48,9 +48,13 @@ export const HUMAN_MUTATIONS = [
   "set-state",
 ] as const;
 
-/** Mutations agents make through MCP. `agent-state` is `working` or `implemented` only. */
+/**
+ * Mutations agents make through MCP. `agent-state` is `working` or
+ * `implemented` only; `react` is the agent's own reaction ("seen").
+ */
 export const AGENT_MUTATIONS = [
   "reply",
+  "react",
   "post-variants",
   "agent-state",
   "take",
@@ -84,7 +88,7 @@ const GUEST_MUTATIONS: ReadonlySet<MutationKind> = new Set<MutationKind>([
 
 const AGENT_MUTATION_SET: ReadonlySet<MutationKind> = new Set<MutationKind>(AGENT_MUTATIONS);
 const HUMAN_MUTATION_SET: ReadonlySet<MutationKind> = new Set<MutationKind>(HUMAN_MUTATIONS);
-const GUEST_AGENT_MUTATIONS: ReadonlySet<MutationKind> = new Set<MutationKind>(["reply"]);
+const GUEST_AGENT_MUTATIONS: ReadonlySet<MutationKind> = new Set<MutationKind>(["reply", "react"]);
 
 export type AdmissionRefusal =
   | "not-shared"

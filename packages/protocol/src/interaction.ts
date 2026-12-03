@@ -316,6 +316,14 @@ export const ThreadMsgSchema = z.object({
   system: z.optional(z.boolean()),
   /** emoji → actorIds; micro-signals, never state. */
   reactions: z.optional(z.record(bounded(LIMITS.MAX_EMOJI), z.array(bounded(LIMITS.MAX_ACTOR_ID)))),
+  /**
+   * emoji → the people whose agent reacted (through MCP): an agent's own act,
+   * kept apart from its person's, so both may hold the same emoji. Additive:
+   * a client that does not know it shows nothing of it.
+   */
+  agentReactions: z.optional(
+    z.record(bounded(LIMITS.MAX_EMOJI), z.array(bounded(LIMITS.MAX_ACTOR_ID))),
+  ),
   /** This message answers another in the same thread (ADR-0018 §1). */
   replyTo: z.optional(ReplyToSchema),
   /** Written by an agent through MCP; the author is still its person (spec §2). */

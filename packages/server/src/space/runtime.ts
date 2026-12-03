@@ -1154,6 +1154,8 @@ export function reactionWords(
   msg: InteractionState["thread"][number],
   reactorId: string,
   emoji: string,
+  /** The reactor's agent reacted (through MCP); `own` when the message is the reactor's. */
+  agent?: { own: boolean },
 ): NoticeWords {
   return {
     headline: {
@@ -1161,14 +1163,16 @@ export function reactionWords(
       name: personSummary(rt, reactorId).name,
       kind: s.kind,
       emoji,
+      ...(agent ? { agent: true, own: agent.own } : {}),
     },
     body: msg.body.text,
     because: "reaction",
     fromActorId: reactorId,
     msgId: msg.msgId,
+    ...(agent ? { agent: true as const } : {}),
     // The reactor stands in the key only as a digest: a notice carries no id
-    // its reader may not resolve.
-    eventId: `reaction:${msg.msgId}:${emoji}:${digest(`${s.id}:${reactorId}`)}`,
+    // its reader may not resolve. A person's and their agent's keys differ.
+    eventId: `reaction:${msg.msgId}:${emoji}:${digest(`${s.id}:${reactorId}${agent ? ":agent" : ""}`)}`,
   };
 }
 

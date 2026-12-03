@@ -30,3 +30,38 @@ describe("a reaction's words", () => {
     expect(headlineParts("Bea replied", "thread-reply")).toEqual({ lead: "Bea replied", keep: "" });
   });
 });
+
+describe("an agent's reaction's words", () => {
+  test("your own agent, or another person's, by the copywriter's strings", () => {
+    expect(
+      arrivalHeadline({
+        because: "reaction",
+        name: "Maya",
+        kind: "comment",
+        emoji: "👀",
+        agent: true,
+        own: true,
+      }),
+    ).toBe("Your agent reacted with 👀");
+    expect(
+      arrivalHeadline({
+        because: "reaction",
+        name: "Bea",
+        kind: "comment",
+        emoji: "👀",
+        agent: true,
+      }),
+    ).toBe("Bea's agent reacted with 👀");
+  });
+
+  test("cut for length, the name gives way right before 's", () => {
+    expect(headlineParts("Bea's agent reacted with 👀", "reaction")).toEqual({
+      lead: "Bea",
+      keep: "'s agent reacted with 👀",
+    });
+    expect(headlineParts("Your agent reacted with 👀", "reaction")).toEqual({
+      lead: "Your agent",
+      keep: " reacted with 👀",
+    });
+  });
+});

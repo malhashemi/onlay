@@ -582,11 +582,28 @@ export function reactOp(
   // never journal an `int-react` for a phantom target.
   const target = g.s.thread.find((m) => m.msgId === input.msgId);
   if (!target || target.deleted) return refuse("not_found", "unknown-message", "No such message.");
+  // An agent's reaction is a write like its reply: held while another person's agent holds the item.
+  const held = heldRefusal(rt, caller, g.s);
+  if (held) return held;
   const now = rt.clock.now();
-  const next = react(g.s, { ...input, actorId: caller.personId });
+  const agent = caller.class === "agent";
+  const next = react(
+    g.s,
+    { ...input, actorId: caller.personId, ...(agent ? { agent: true } : {}) },
+    now,
+  );
+  // A repeat of a reaction already on (or off) changes nothing, and journals nothing.
+  if (next === g.s) return { ok: true, state: g.s };
   const state = commit(
     rt,
-    { k: "int-react", ts: now, id, actorId: caller.personId, ...input },
+    {
+      k: "int-react",
+      ts: now,
+      id,
+      actorId: caller.personId,
+      ...input,
+      ...(agent ? { agent: true as const } : {}),
+    },
     next,
   );
   afterMutation(rt, g.s, state, reactionNotice(rt, g.s, state, caller, input));
@@ -595,9 +612,11 @@ export function reactOp(
 
 /**
  * Who hears of a reaction: the reacted message's author (a message their agent
- * wrote is theirs), when another person turned it from off to on. Never for
- * one's own, a removal or a repeat, a system note, a deleted message, or an
- * agent's act. The per-socket visibility filter applies when it is sent.
+ * wrote is theirs), when it turned from off to on. A person's own reaction to
+ * their own message tells no one; their agent's does (the person did not do
+ * it), except on a message that same agent wrote for them. Never a removal or
+ * a repeat, a system note or a deleted message. The per-socket visibility
+ * filter applies when it is sent.
  */
 function reactionNotice(
   rt: Runtime,
@@ -606,14 +625,22 @@ function reactionNotice(
   caller: Caller,
   input: { msgId: string; emoji: string; on: boolean },
 ): ReadonlyMap<string, NoticeWords> | undefined {
-  if (!input.on || caller.class === "agent") return undefined;
+  if (!input.on) return undefined;
+  const agent = caller.class === "agent";
   const was = prev.thread.find((m) => m.msgId === input.msgId);
   const msg = next.thread.find((m) => m.msgId === input.msgId);
   if (!was || !msg || msg.system || msg.deleted) return undefined;
-  if (msg.authorId === caller.personId) return undefined;
-  const on = (m: typeof msg) => (m.reactions?.[input.emoji] ?? []).includes(caller.personId);
+  const own = msg.authorId === caller.personId;
+  if (own && (!agent || msg.agent === true)) return undefined;
+  const on = (m: typeof msg) =>
+    ((agent ? m.agentReactions : m.reactions)?.[input.emoji] ?? []).includes(caller.personId);
   if (on(was) || !on(msg)) return undefined;
-  return new Map([[msg.authorId, reactionWords(rt, next, msg, caller.personId, input.emoji)]]);
+  return new Map([
+    [
+      msg.authorId,
+      reactionWords(rt, next, msg, caller.personId, input.emoji, agent ? { own } : undefined),
+    ],
+  ]);
 }
 
 /* ── following and seen: each person's own, never their agent's ─────── */
