@@ -158,3 +158,91 @@ describe("an agent's reaction", () => {
     expect(replayed?.thread[0]).toEqual(h.space.runtime.interactions.get(id)?.thread[0]);
   });
 });
+
+describe("where an agent's reaction is refused", () => {
+  test("exactly where its reply is: a dropped Edit takes neither, and nothing is journaled", async () => {
+    const h = makeHarness();
+    const made = await h.request(member(ADA), "POST", "/interaction", {
+      kind: "change",
+      url: PAGE,
+      anchor: { level: "element", selector: "main > h1", snippet: "Pricing" },
+      change: { intent: "warmer", method: "direct" },
+    });
+    const id = made.body.interactionId as string;
+    const said = await h.request(member(ADA), "POST", `/interaction/${id}/reply`, {
+      body: { text: "and shorter" },
+    });
+    const msgId = said.body.msgId as string;
+    expect(
+      (await h.request(member(ADA), "POST", `/interaction/${id}/state`, { state: "dropped" }))
+        .status,
+    ).toBe(200);
+    const at = h.space.runtime.journal.lastSeq("interaction", id);
+    const reply = await h.request(member(ADA, "agent"), "POST", `/interaction/${id}/reply`, {
+      body: { text: "seen" },
+    });
+    expect(reply.body.error).toMatchObject({ code: "conflict", reason: "closed" });
+    const reaction = await react(h, member(ADA, "agent"), id, msgId, "👀");
+    expect(reaction.body.error).toMatchObject({ code: "conflict", reason: "closed" });
+    expect(h.space.runtime.journal.lastSeq("interaction", id)).toBe(at);
+    // A person's own reaction there is as it was.
+    expect((await react(h, member(ADA), id, msgId, "👀")).status).toBe(200);
+  });
+
+  test("a system note takes no agent reaction; a person's stays as it was", async () => {
+    const { h, id } = await seed();
+    await h.request(member(ADA), "POST", `/interaction/${id}/resolve`, {});
+    await h.request(member(ADA), "POST", `/interaction/${id}/reopen`, {});
+    const note = (
+      (await h.request(member(ADA), "GET", `/interaction/${id}?peek=1`)).body.interaction
+        .thread as Json[]
+    )
+      .filter((m) => m.system === true)
+      .at(-1);
+    const agent = await react(h, member(ADA, "agent"), id, note?.msgId as string, "👀");
+    expect(agent.status).toBe(400);
+    expect(agent.body.error).toMatchObject({ code: "invalid", reason: "system-note" });
+    expect((await msgOf(h, id, note?.msgId as string))?.agentReactions).toBeUndefined();
+    expect((await react(h, member(ADA), id, note?.msgId as string, "👀")).status).toBe(200);
+  });
+});
+
+describe("how many reactions a message holds", () => {
+  test(`at most ${LIMITS.MAX_REACTION_EMOJI} distinct emoji, people's and agents' together; removing and repeating always work`, async () => {
+    const { h, id, first } = await seed();
+    const emoji = (i: number) => `e${i}`;
+    for (let i = 0; i < LIMITS.MAX_REACTION_EMOJI - 1; i++)
+      expect((await react(h, member(BEA), id, first, emoji(i))).status).toBe(200);
+    // The last one from an agent: agents count with people.
+    expect((await react(h, member(ADA, "agent"), id, first, "last")).status).toBe(200);
+    const over = await react(h, member(BEA), id, first, "more");
+    expect(over.body.error).toMatchObject({ code: "conflict", reason: "reaction-cap" });
+    const overAgent = await react(h, member(ADA, "agent"), id, first, "more");
+    expect(overAgent.body.error).toMatchObject({ code: "conflict", reason: "reaction-cap" });
+    // An emoji already there may still be joined, repeated and removed.
+    expect((await react(h, member(GUS), id, first, emoji(0))).status).toBe(200);
+    expect((await react(h, member(BEA), id, first, emoji(0))).status).toBe(200);
+    expect((await react(h, member(BEA), id, first, emoji(1), false)).status).toBe(200);
+    // Room again after a removal.
+    expect((await react(h, member(BEA), id, first, "more")).status).toBe(200);
+  });
+
+  test("a key named like an inherited property is stored and read as the text it is", async () => {
+    const { h, id, first } = await seed();
+    await react(h, member(BEA), id, first, "👍");
+    for (const key of ["toString", "valueOf"]) {
+      expect((await react(h, member(BEA), id, first, key)).status).toBe(200);
+      expect((await react(h, member(ADA, "agent"), id, first, key)).status).toBe(200);
+    }
+    const m = await msgOf(h, id, first);
+    expect(m?.reactions).toEqual({ "👍": [BEA], toString: [BEA], valueOf: [BEA] });
+    expect(m?.agentReactions).toEqual({ toString: [ADA], valueOf: [ADA] });
+    // An agent on a message whose map lacks the key: no crash, its own entry.
+    const second = (
+      await h.request(member(BEA), "POST", `/interaction/${id}/reply`, { body: { text: "x" } })
+    ).body.msgId as string;
+    await react(h, member(BEA), id, second, "👍");
+    expect((await react(h, member(ADA, "agent"), id, second, "toString")).status).toBe(200);
+    expect((await react(h, member(BEA), id, second, "valueOf")).status).toBe(200);
+  });
+});

@@ -32,3 +32,20 @@ describe("an agent's reaction chip", () => {
     expect(agentReactionChips(none, "me", () => "")).toEqual([]);
   });
 });
+
+describe("a reaction named like an inherited property", () => {
+  test("toggles and reads as its own key", async () => {
+    const { applyLocalReaction } = await import("./reactions");
+    const m: RawThreadMsg = {
+      msgId: "m1",
+      authorId: "bea",
+      body: { text: "x" },
+      ts: 0,
+      reactions: { "👍": ["bea"] },
+    };
+    applyLocalReaction(m, "toString", "me", true);
+    expect(m.reactions).toEqual({ "👍": ["bea"], toString: ["me"] });
+    applyLocalReaction(m, "valueOf", "me", false);
+    expect(m.reactions).toEqual({ "👍": ["bea"], toString: ["me"] });
+  });
+});

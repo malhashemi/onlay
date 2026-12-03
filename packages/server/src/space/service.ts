@@ -1,5 +1,6 @@
 import {
   type AdmissionCaller,
+  acceptsSpeech,
   addMessage,
   addSystemMessage,
   admitCreate,
@@ -49,6 +50,7 @@ import {
   personSpellings,
   programBytes,
   type RawRichText,
+  reactorsOf,
   runStandsAlone,
   type Token,
 } from "@onlay/protocol";
@@ -582,11 +584,27 @@ export function reactOp(
   // never journal an `int-react` for a phantom target.
   const target = g.s.thread.find((m) => m.msgId === input.msgId);
   if (!target || target.deleted) return refuse("not_found", "unknown-message", "No such message.");
+  const agent = caller.class === "agent";
+  if (agent) {
+    // An agent's reaction is admitted exactly where its reply is.
+    if (target.system) return refuse("invalid", "system-note", "System notes take no reactions.");
+    if (!acceptsSpeech(g.s)) return conflict("closed", "This item is closed.");
+  }
   // An agent's reaction is a write like its reply: held while another person's agent holds the item.
   const held = heldRefusal(rt, caller, g.s);
   if (held) return held;
+  // At most so many distinct emoji on one message, people's and agents' together;
+  // joining, repeating or removing one already there always works.
+  if (
+    input.on &&
+    !hasEmoji(target, input.emoji) &&
+    distinctEmoji(target) >= LIMITS.MAX_REACTION_EMOJI
+  )
+    return conflict(
+      "reaction-cap",
+      `This message already has ${LIMITS.MAX_REACTION_EMOJI} different reactions. Add one that is already there.`,
+    );
   const now = rt.clock.now();
-  const agent = caller.class === "agent";
   const next = react(
     g.s,
     { ...input, actorId: caller.personId, ...(agent ? { agent: true } : {}) },
@@ -633,7 +651,7 @@ function reactionNotice(
   const own = msg.authorId === caller.personId;
   if (own && (!agent || msg.agent === true)) return undefined;
   const on = (m: typeof msg) =>
-    ((agent ? m.agentReactions : m.reactions)?.[input.emoji] ?? []).includes(caller.personId);
+    reactorsOf(agent ? m.agentReactions : m.reactions, input.emoji).includes(caller.personId);
   if (on(was) || !on(msg)) return undefined;
   return new Map([
     [
@@ -641,6 +659,20 @@ function reactionNotice(
       reactionWords(rt, next, msg, caller.personId, input.emoji, agent ? { own } : undefined),
     ],
   ]);
+}
+
+type ThreadMessage = InteractionState["thread"][number];
+
+/** The emoji on a message, people's and agents' together. */
+function distinctEmoji(m: ThreadMessage): number {
+  return new Set([...Object.keys(m.reactions ?? {}), ...Object.keys(m.agentReactions ?? {})]).size;
+}
+
+/** Whether anyone (a person or an agent) already reacted with this emoji. */
+function hasEmoji(m: ThreadMessage, emoji: string): boolean {
+  return (
+    reactorsOf(m.reactions, emoji).length > 0 || reactorsOf(m.agentReactions, emoji).length > 0
+  );
 }
 
 /* ── following and seen: each person's own, never their agent's ─────── */

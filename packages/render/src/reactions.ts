@@ -2,7 +2,7 @@
 // (extension thread panel, PWA detail): the click paints the LOCAL snapshot
 // copy immediately; server truth reconciles on the next `interactions-state`
 // frame. The returned undo reverts a failed send.
-import type { RawThreadMsg } from "@onlay/protocol";
+import { type RawThreadMsg, reactorsOf } from "@onlay/protocol";
 
 /** The quick-react set both surfaces offer as one-tap reactions. */
 export const REACTIONS: readonly string[] = ["👍", "✅", "👀", "🎉", "❤️"];
@@ -23,7 +23,7 @@ export function applyLocalReaction(
     if (before === undefined) delete m.reactions;
     else m.reactions = before;
   };
-  const prev = before?.[emoji] ?? [];
+  const prev = reactorsOf(before, emoji);
   const has = prev.includes(actorId);
   if (on === has) return restore;
   const nextIds = on ? [...prev, actorId] : prev.filter((a) => a !== actorId);

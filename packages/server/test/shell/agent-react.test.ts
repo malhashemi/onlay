@@ -76,6 +76,18 @@ describe("an agent's reaction through MCP", () => {
     expect(held.text).toMatch(/held by another agent/);
     const after = await interaction(maya, space, id);
     expect((after.thread as Rpc[])[0]?.agentReactions).toEqual({ "👀": [sara.person.id] });
+
+    // A system note takes no reaction from an agent, and the tool says so in one sentence.
+    await call(maya, "POST", `/s/${space}/interaction/${id}/resolve`, {}, "extension");
+    await call(maya, "POST", `/s/${space}/interaction/${id}/reopen`, {}, "extension");
+    const notes = ((await interaction(maya, space, id)).thread as Rpc[]).filter((m) => m.system);
+    const onNote = await tool(agentOf(maya), "react", {
+      ref,
+      msgId: notes.at(-1)?.msgId as string,
+      emoji: "👀",
+    });
+    expect(onNote.isError).toBe(true);
+    expect(onNote.text).toBe("System notes take no reactions. React to a message a person wrote.");
     mSock.ws.close();
   });
 });

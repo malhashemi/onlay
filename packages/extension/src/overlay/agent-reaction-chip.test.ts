@@ -131,3 +131,20 @@ describe("an agent's reaction in the thread", () => {
     expectAgentChips(modal.element);
   });
 });
+
+describe("a reaction named like an inherited property", () => {
+  test("draws as its own chip, never read off the prototype", () => {
+    const { app, shadow } = makeApp();
+    const panel = createThreadPanel(app);
+    shadow.appendChild(panel.element);
+    app.onRender(() => panel.render());
+    const s = snap();
+    const m = s.thread[0];
+    if (!m) throw new Error("no message");
+    m.agentReactions = { toString: ["bea"] };
+    app._setInteractions(SPACE, [s]);
+    panel.open("c1");
+    const chip = panel.element.querySelector(".reactions .react.react-agent") as HTMLElement | null;
+    expect(chip?.getAttribute("aria-label")).toBe("Bea's agent reacted with toString");
+  });
+});

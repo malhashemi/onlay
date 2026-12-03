@@ -303,6 +303,20 @@ export type AgentWork = z.infer<typeof AgentWorkSchema>;
 export const ReplyToSchema = z.object({ msgId: bounded(LIMITS.MAX_ANCHOR_ID) });
 export type ReplyTo = z.infer<typeof ReplyToSchema>;
 
+/**
+ * Who reacted with `emoji` in a reactions map (`reactions` or
+ * `agentReactions`): an own-property lookup, so a key such as `toString`
+ * is the text it is, never something the object inherits.
+ */
+export function reactorsOf(
+  map: Readonly<Record<string, readonly string[]>> | undefined,
+  emoji: string,
+): readonly string[] {
+  if (!map || !Object.hasOwn(map, emoji)) return [];
+  const ids = map[emoji];
+  return Array.isArray(ids) ? ids : [];
+}
+
 export const ThreadMsgSchema = z.object({
   /** Monotonic per-interaction: m1, m2, … */
   msgId: bounded(LIMITS.MAX_ANCHOR_ID),

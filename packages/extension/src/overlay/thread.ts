@@ -7,7 +7,7 @@
 // control (the control answers, never the thread); for a change it shows the
 // implementation state. The panel is a pure view — it re-renders from the
 // latest snapshot.
-import { previewFirstLine, type RawThreadMsg } from "@onlay/protocol";
+import { previewFirstLine, type RawThreadMsg, reactorsOf } from "@onlay/protocol";
 import { sameRevision } from "@onlay/render/mentions";
 import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
 import { getPrefs, patchPrefs } from "../prefs";
@@ -366,7 +366,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
     }
     // An agent's reaction: a chip of its own, marked; a click toggles the person's own.
     for (const c of agentReactionChips(m, self, (id) => app.person(id, s.spaceId).name)) {
-      const mine = self !== null && (m.reactions?.[c.emoji] ?? []).includes(self);
+      const mine = self !== null && reactorsOf(m.reactions, c.emoji).includes(self);
       wrap.appendChild(agentChip(c, () => toggle(c.emoji, !mine)));
     }
     // Quick-add offers only emojis that don't have a chip yet: an existing
@@ -374,7 +374,7 @@ export function createThreadPanel(app: App, deps: ThreadPanelDeps = {}): ThreadP
     // duplicate affordance — F-050).
     const bar = el("div", "react-bar");
     for (const emoji of REACTIONS) {
-      if ((m.reactions?.[emoji]?.length ?? 0) > 0) continue;
+      if (reactorsOf(m.reactions, emoji).length > 0) continue;
       const b = el("button", "react", emoji);
       b.title = "react — counts as seen";
       popIfPending(b, emoji);

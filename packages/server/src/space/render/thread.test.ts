@@ -507,3 +507,17 @@ describe("reactions on a message", () => {
     expect(line).not.toContain("e10");
   });
 });
+
+describe("a reaction named like an inherited property", () => {
+  test("is listed as the text it is, never read off the prototype", () => {
+    const m: RawThreadMsg = {
+      msgId: "m3",
+      authorId: BEA,
+      body: { text: "x" },
+      ts: 0,
+      reactions: { toString: [BEA] },
+      agentReactions: { valueOf: [ADA] },
+    };
+    expect(renderMessage(m, plain)).toContain("  reactions: toString Bea; valueOf Ada (agent)");
+  });
+});

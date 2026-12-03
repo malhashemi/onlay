@@ -5,6 +5,7 @@ import {
   type MutationProgram,
   personSpellings,
   type RawThreadMsg,
+  reactorsOf,
   runStandsAlone,
   type Token,
   type UntrustedText,
@@ -417,8 +418,8 @@ function reactionsLine(m: RawThreadMsg, opts: ThreadRenderOptions, f: Fields): s
   const name = (id: string) => f.foreign(opts.nameOf(id), LIMITS.MAX_ACTOR_NAME);
   const groups = emoji.slice(0, MAX_REACTION_EMOJI).map((e) => {
     const who = [
-      ...(people[e] ?? []).map(name),
-      ...(agents[e] ?? []).map((id) => `${name(id)} (agent)`),
+      ...reactorsOf(people, e).map(name),
+      ...reactorsOf(agents, e).map((id) => `${name(id)} (agent)`),
     ];
     const shown = who.slice(0, MAX_REACTORS).join(", ");
     const more = who.length > MAX_REACTORS ? ` and ${who.length - MAX_REACTORS} more` : "";

@@ -177,6 +177,8 @@ export async function react(
       );
     throw await refused(spaces, input.ref, res.status, res.body, {
       closed: "This item is closed, so it takes no reactions. Call inbox for open items.",
+      "system-note": "System notes take no reactions. React to a message a person wrote.",
+      "reaction-cap": `This message already has ${LIMITS.MAX_REACTION_EMOJI} different reactions. React with one that is already there.`,
     });
   }
   if (res.body.repeat === true)

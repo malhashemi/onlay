@@ -5,6 +5,7 @@
 // Every act of the visitor and of the demo agent is a method here, and the
 // rules that move an interaction (who it waits on, what a pick does, what a
 // hand-off is) live here, where they can be tested without a page.
+import { reactorsOf } from "@onlay/protocol";
 import {
   type AgentWork,
   type BlockAnchor,
@@ -203,7 +204,7 @@ export function createStore(deps: StoreDeps): DemoStore {
       const item = find(id);
       const m = item?.thread.find((t) => t.id === msgId);
       if (!item || !m) return;
-      const who = new Set(m.reactions[emoji] ?? []);
+      const who = new Set(reactorsOf(m.reactions, emoji));
       if (on) who.add(self);
       else who.delete(self);
       if (who.size > 0) m.reactions[emoji] = [...who];
@@ -334,7 +335,7 @@ export function createStore(deps: StoreDeps): DemoStore {
     agentReact(id, msgId, emoji) {
       const m = find(id)?.thread.find((x) => x.id === msgId);
       if (!m || m.deleted) return;
-      const who = new Set(m.agentReactions?.[emoji] ?? []);
+      const who = new Set(reactorsOf(m.agentReactions, emoji));
       who.add(self);
       m.agentReactions = { ...(m.agentReactions ?? {}), [emoji]: [...who] };
       changed();

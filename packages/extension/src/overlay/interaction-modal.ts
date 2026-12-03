@@ -11,7 +11,7 @@
 // a frame took. Snapshots for rows that live on no page (or a dead one) are
 // fetched by id — participant-scoped server truth.
 
-import { previewFirstLine } from "@onlay/protocol";
+import { previewFirstLine, reactorsOf } from "@onlay/protocol";
 import { shownUrl } from "@onlay/render/interaction-view";
 import { sameRevision } from "@onlay/render/mentions";
 import { agentReactionChips, applyLocalReaction, REACTIONS } from "@onlay/render/reactions";
@@ -341,7 +341,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     }
     // An agent's reaction: a chip of its own, marked; a click toggles the person's own.
     for (const c of agentReactionChips(m, self, (id) => personOf(id).name)) {
-      const mine = self !== null && (m.reactions?.[c.emoji] ?? []).includes(self);
+      const mine = self !== null && reactorsOf(m.reactions, c.emoji).includes(self);
       wrap.appendChild(agentChip(c, () => toggle(c.emoji, !mine)));
     }
     // Existing chips stay readable forever; NEW reactions only while the
@@ -349,7 +349,7 @@ export function createInteractionModal(app: App, deps: InteractionModalDeps): In
     if (canFollowThrough(s.state)) {
       const bar = el("div", "react-bar");
       for (const emoji of REACTIONS) {
-        if ((m.reactions?.[emoji]?.length ?? 0) > 0) continue;
+        if (reactorsOf(m.reactions, emoji).length > 0) continue;
         const b = el("button", "react", emoji);
         b.title = "react — counts as seen";
         b.addEventListener("click", (e) => {

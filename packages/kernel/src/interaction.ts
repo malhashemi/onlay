@@ -33,6 +33,7 @@ import {
   type MutationProgram,
   type RawRichText,
   type RawThreadMsg,
+  reactorsOf,
 } from "@onlay/protocol";
 
 export interface AskState extends AskPayload {
@@ -138,6 +139,11 @@ function isClosed(s: InteractionState): boolean {
  */
 function isTerminal(s: InteractionState): boolean {
   return s.state === "dropped" || s.state === "superseded";
+}
+
+/** Whether the thread still takes speech: a reply, and an agent's reaction. */
+export function acceptsSpeech(s: InteractionState): boolean {
+  return !isTerminal(s);
 }
 
 /** Live = counts on the badge, wears a pin. */
@@ -628,7 +634,7 @@ export function react(
   const msg = s.thread.find((m) => m.msgId === input.msgId);
   if (!msg || msg.deleted) return s;
   if (input.agent) {
-    const before = msg.agentReactions?.[input.emoji] ?? [];
+    const before = reactorsOf(msg.agentReactions, input.emoji);
     if (input.on === before.includes(input.actorId)) return s;
     const ids = input.on ? [...before, input.actorId] : before.filter((a) => a !== input.actorId);
     const agentReactions = { ...(msg.agentReactions ?? {}) };
@@ -642,7 +648,7 @@ export function react(
     const next = { ...s, thread };
     return now === undefined ? next : renewAgentLease(next, input.actorId, now);
   }
-  const prev = msg.reactions?.[input.emoji] ?? [];
+  const prev = reactorsOf(msg.reactions, input.emoji);
   const has = prev.includes(input.actorId);
   if (input.on === has) return s;
   const nextIds = input.on ? [...prev, input.actorId] : prev.filter((a) => a !== input.actorId);

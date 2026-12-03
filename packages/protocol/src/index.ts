@@ -245,6 +245,7 @@ export {
   ResolvesWhenSchema,
   type RichText,
   RichTextSchema,
+  reactorsOf,
   STAKES,
   type Stakes,
   StakesSchema,

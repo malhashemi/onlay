@@ -16,7 +16,7 @@ import type {
   RawThreadMsg,
   ShareListResponse,
 } from "@onlay/protocol";
-import { makeRef, previewFirstLine } from "@onlay/protocol";
+import { makeRef, previewFirstLine, reactorsOf } from "@onlay/protocol";
 import {
   changedSinceCopied,
   interactionUpdatedAt,
@@ -1017,7 +1017,7 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
     // An agent's reaction: a chip of its own with the small "agent" tag, named
     // for whose agent; a click toggles the person's own reaction of that emoji.
     for (const c of agentReactionChips(m, me, (id) => who(id).name)) {
-      const mine = (current[c.emoji] ?? []).includes(me);
+      const mine = reactorsOf(current, c.emoji).includes(me);
       const b = button("reaction reaction-agent", "", () => {
         void doReact(s, m, bar, c.emoji, !mine);
       });
@@ -1033,7 +1033,7 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
       // desaturated until touched, so five glyphs don't shout under every
       // message. An emoji already reacted with shows as its count pill instead.
       for (const glyph of REACTIONS) {
-        if (current[glyph]) continue;
+        if (reactorsOf(current, glyph).length > 0) continue;
         const b = button("reaction reaction-quick", glyph, () => {
           void doReact(s, m, bar, glyph, true);
         });
@@ -1069,7 +1069,7 @@ export function threadScreen(ctx: AppCtx, spaceId: string, id: string): Screen {
     const results = el("div", "popover-results");
     const choose = (glyph: string): void => {
       pick.remove();
-      const on = !(m.reactions?.[glyph] ?? []).includes(me);
+      const on = !reactorsOf(m.reactions, glyph).includes(me);
       void doReact(s, m, bar, glyph, on);
     };
     const renderResults = (): void => {

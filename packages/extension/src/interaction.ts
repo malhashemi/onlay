@@ -18,6 +18,7 @@ import {
   previewFirstLine,
   type RawInteractionSnapshot,
   type RawRichText,
+  reactorsOf,
   type Token,
 } from "@onlay/protocol";
 import { applyProgramToRoot, buildSrcdoc, type RenderResidue } from "@onlay/render";
@@ -1577,13 +1578,13 @@ function msgReactions(s: Snapshot, m: ThreadMsg): HTMLElement {
   }
   // An agent's reaction: a chip of its own, marked; a click toggles the person's own.
   for (const c of agentReactionChips(m, selfId, (id) => personOf(id).name)) {
-    const mine = selfId !== null && (m.reactions?.[c.emoji] ?? []).includes(selfId);
+    const mine = selfId !== null && reactorsOf(m.reactions, c.emoji).includes(selfId);
     wrap.appendChild(agentChip(c, () => toggle(c.emoji, !mine)));
   }
   if (canFollowThrough(s.state)) {
     const bar = el("div", "react-bar");
     for (const emoji of REACTIONS) {
-      if ((m.reactions?.[emoji]?.length ?? 0) > 0) continue;
+      if (reactorsOf(m.reactions, emoji).length > 0) continue;
       const b = el("button", "react", emoji);
       b.title = "react — counts as seen";
       b.addEventListener("click", (e) => {
