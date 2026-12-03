@@ -38,7 +38,15 @@ creating an Edit (Direct or Variants), or by picking a variant on a page whose
 source is known; that sets the interaction's **agent work** to pending. It is
 **taken** by an agent's `take` (a 10-minute lease, renewed by each write of the
 holder) and **answered** by an agent's reply, variants or state change; an
-expired lease reads as pending. The requester's own agent may take an item; a
+expired lease reads as pending. An agent's reaction (MCP `react`) is its own
+act, kept apart from its person's (`agentReactions` on the message, the
+people whose agent reacted, additive on the wire; `int-react` journals
+`agent: true`): it says "seen", never "done", so it answers no agent work
+(it only renews the holder's lease), pays no share debt, clears no mention or
+new reply, marks nothing seen and follows nothing; a person and their agent
+may both hold one emoji, and a click on an agent's chip toggles the person's
+own. `read` shows each message's reactions, an agent's marked `(agent)`. The
+requester's own agent may take an item; a
 teammate's agent only with `onBehalf: true`, when its person asked. While a
 lease holds, another person's agent cannot write to the item at all (`held`).
 An agent may set an Edit's state only when the Edit's source is known
@@ -53,6 +61,9 @@ pending work; `needs_you`; filters `space`, `url`, `origin`, `repo`; at most 40
 per list, and `after: <ref>` continues a list) · `read` (`before: <msgId>`
 pages back through a long thread) · `read_markup` (`selector`, `offset`,
 `limit` ≤ 20,000 chars) · `look` · `take` / `release` · `reply` ·
+`react` (`msgId` as `read` shows it, an emoji bounded like a person's,
+`on`; the agent's own reaction, admitted, held and rate-counted like a
+`reply`; a repeat changes nothing and says so) ·
 `post_variants` (mutation programs, validated per op against the rule the
 engine applies on every page, `staticOpRefusal` in `@onlay/protocol`
 `program-rules.ts`; `reviseVariantId`; `clientId`) ·
@@ -124,7 +135,11 @@ the launcher does not breathe for it. It goes only to the author, only when
 another person turns a reaction from off to on (never for one's own, a
 removal, a repeat, or a system or deleted message), on the sockets and push
 subscriptions that may see the thread now, followed or not; an agent hears
-nothing of reactions. An older extension shows it as an arrival by its title.
+nothing of reactions. An agent's reaction is told the same way, worded as
+the agent's ("Your agent reacted with {emoji}" to its own person, "{name}'s
+agent reacted with {emoji}" to anyone else, `agent: true`, a key of its own),
+and to its own person too, except on a message that same agent wrote for
+them. An older extension shows it as an arrival by its title.
 In a tab whose open thread already shows that message it needs no card and
 marks nothing seen. Every notice is worded for its reader (`noticeFor`): it
 names the person who acted, and carries their id (so a face), only when the
