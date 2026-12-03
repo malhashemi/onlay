@@ -33,13 +33,18 @@ PORT=4180 bun run --filter @onlay/site preview
   `programs.ts` (the headline's Variants, as mutation programs),
   `previews.ts` (what is on each block: one preview engine per block, kept
   edits in the order kept, then the one variant on preview), `layer.ts` (the
-  shadow host, pick mode, pins), `rail.ts` (the page's three steps).
+  shadow host, pick mode, pins), `rail.ts` (the page's three steps),
+  `arrivals.ts` (when the agent answers a thread the visitor is not looking at,
+  the arrival card, `overlay/arrival.ts`, rises from the launcher).
 - `src/fragments.ts`: the working pieces inside the sections, built once by the
   build (so the page is whole without JavaScript) and again in the browser.
   The build passes each through `src/static.ts`: until the page's script
   takes a fragment over it is an example to read, with no button, field or
   control role in it, and Copy shows only once it works.
-- `src/page.ts`: the document, as markup.
+- `src/page.ts`: the document, as markup. Its install section is two steps of
+  equal weight; step 2's commands are `@onlay/protocol`'s `AGENT_SETUP_LINES`
+  and `agentMcpUrl`, the ones `/install` and the web app's Settings → Agent
+  show.
 - `src/styles/`: `site.css` (the page, with the brand's tokens in its `:root`),
   `overlay.css` and `orb.css` (the overlay, written like the extension's sheet;
   the build scopes them under `.ov` and applies the overlay's 1.25 zoom).

@@ -15,7 +15,12 @@ import type {
   WorkspaceCreationPolicy,
   WorkspaceCreator,
 } from "@onlay/protocol";
-import { WORKSPACE_CREATION_POLICIES } from "@onlay/protocol";
+import {
+  AGENT_SETUP_LINES,
+  agentMcpConfig,
+  agentMcpUrl,
+  WORKSPACE_CREATION_POLICIES,
+} from "@onlay/protocol";
 import type { Result } from "../api";
 import * as api from "../api";
 import { errorState, header, screenBody } from "../chrome";
@@ -32,7 +37,6 @@ import {
 } from "../components/settings";
 import { failureToast, toast } from "../components/toast";
 import { type AppCtx, type Screen, siteOrigin } from "../context";
-import { mcpConfig, PLUGIN_LINES } from "../copy-for-agent";
 import { button, clear, el } from "../dom";
 import { preparePicture } from "../picture";
 import { disablePush, enablePush, type PushState, pushState } from "../push";
@@ -636,7 +640,7 @@ function deploymentScreen(ctx: AppCtx): Screen {
 
 function agentScreen(ctx: AppCtx): Screen {
   const { node, body } = frame(ctx, "Agent", "#/settings");
-  const mcpUrl = `${ctx.origin}/mcp`;
+  const mcpUrl = agentMcpUrl(ctx.origin);
 
   const intro = section("Connect an agent");
   intro.append(
@@ -650,12 +654,15 @@ function agentScreen(ctx: AppCtx): Screen {
   const plugin = section("Install the plugin");
   plugin.append(
     note("Claude Code"),
-    copyBlock(PLUGIN_LINES.claude, "Copy the Claude Code commands", "bash"),
+    copyBlock(AGENT_SETUP_LINES.claude, "Copy the Claude Code commands", "bash"),
   );
-  plugin.append(note("Codex"), copyBlock(PLUGIN_LINES.codex, "Copy the Codex commands", "bash"));
+  plugin.append(
+    note("Codex"),
+    copyBlock(AGENT_SETUP_LINES.codex, "Copy the Codex commands", "bash"),
+  );
   plugin.append(
     note("Other agents"),
-    copyBlock(PLUGIN_LINES.others, "Copy the install command", "bash"),
+    copyBlock(AGENT_SETUP_LINES.others, "Copy the install command", "bash"),
   );
   plugin.append(note("Your agent asks you to sign in the first time it connects."));
   body.append(plugin);
@@ -664,7 +671,7 @@ function agentScreen(ctx: AppCtx): Screen {
   mcp.append(note("The MCP server's URL:"), copyBlock(mcpUrl, "Copy the MCP URL"));
   mcp.append(
     note("As an MCP config:"),
-    copyBlock(mcpConfig(ctx.origin), "Copy the MCP config", "json"),
+    copyBlock(agentMcpConfig(ctx.origin), "Copy the MCP config", "json"),
   );
   body.append(mcp);
 

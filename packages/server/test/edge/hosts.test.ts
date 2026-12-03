@@ -211,6 +211,9 @@ describe("the site host", () => {
     const html = await install.text();
     expect(html).toContain('href="/download/onlay-extension.zip"');
     expect(html).toContain(`<a href="${SERVICE}/app/">your Inbox</a>`);
+    // The agent connects to the service, never to the site.
+    expect(html).toContain(`<pre><code>${SERVICE}/mcp</code></pre>`);
+    expect(html).not.toContain(`${SITE}/mcp`);
     expect(html).toContain('<a href="/privacy">Privacy</a>');
     expect((await at(`${SITE}/privacy`)).status).toBe(200);
     const zip = await at(`${SITE}/download/onlay-extension.zip`);

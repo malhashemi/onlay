@@ -3,7 +3,6 @@
 // windows. Root lists the commands; Inbox lists what was made on this page,
 // by state; Kept edits lists each kept edit with its switch. Esc pops a mode,
 // then closes; arrows move; Enter runs or opens; Ctrl+1–9 opens the nth row.
-import { reasonMark } from "@onlay/render/interaction-view";
 import { ageLabel, avatar, clear, el, GLYPHS, type Glyph, icon } from "./dom";
 import {
   chipFor,
@@ -16,6 +15,7 @@ import {
   placeLabel,
   summaryOf,
 } from "./model";
+import { reasonIcon } from "./reason-icon";
 import {
   ACCEL_LABEL,
   AGENT_WORK_LABEL,
@@ -239,15 +239,8 @@ export function createCommandBar(deps: BarDeps): CommandBar {
     meta.appendChild(el("span", "q-context", placeLabel(item, THREAD.pageLevel)));
     if (item.agentWork) meta.appendChild(el("span", "q-away", AGENT_WORK_LABEL[item.agentWork]));
     // Why it needs the visitor: the product's icon, named by its words.
-    const mark = item.needsYou ? reasonMark(item.because) : null;
-    if (mark) {
-      const reason = el("span", "reason-icon");
-      reason.setAttribute("role", "img");
-      reason.setAttribute("aria-label", mark.label);
-      reason.title = mark.label;
-      reason.appendChild(icon({ paths: [...mark.paths] }, "icon"));
-      meta.appendChild(reason);
-    }
+    const reason = item.needsYou ? reasonIcon(item.because) : null;
+    if (reason) meta.appendChild(reason);
     main.appendChild(meta);
     node.appendChild(main);
     addOption(node, () => {

@@ -6,18 +6,34 @@
 // happy-dom document, so the page is complete without JavaScript; and once in
 // the browser, in place of that markup, so its controls work (reactions,
 // replies, stepping through Variants, Copy). Both builds draw the same DOM.
+import { arrivalHeadline } from "@onlay/protocol";
+import { type Box, placeArrival } from "@onlay/render/arrival-place";
 import { OWN } from "./copy";
 import { sampleVariants } from "./demo/programs";
 import { createStore, type DemoStore } from "./demo/store";
+import { arrivalAtRest } from "./overlay/arrival";
 import { createCommandBar } from "./overlay/bar";
 import { el, GLYPHS, icon, markSvg, type Person } from "./overlay/dom";
 import type { Directory, Item, Variant } from "./overlay/model";
 import type { RichDeps } from "./overlay/rich";
-import { VARIANTS } from "./overlay/strings";
+import { ARRIVAL, VARIANTS } from "./overlay/strings";
 import { createThreadPanel, type ThreadActions } from "./overlay/thread";
 
-export const FRAGMENTS = ["comment", "edit", "agent", "inbox"] as const;
+export const FRAGMENTS = ["comment", "edit", "agent", "attention", "inbox"] as const;
 export type FragmentName = (typeof FRAGMENTS)[number];
+
+/**
+ * Where the Attention fragment's card sits, by the product's rule
+ * (`placeArrival`): the sample page as a viewport, the bubble at its corner,
+ * the card at the overlay's size. The page's sheet puts it there.
+ */
+export const ATTENTION_PLACE: { orb: Box; w: number; h: number; vw: number; vh: number } = {
+  orb: { left: 582, top: 322, right: 628, bottom: 368 },
+  w: 400,
+  h: 150,
+  vw: 640,
+  vh: 380,
+};
 
 /** The id of the sample plan the Edit fragment's Variants change. */
 export const SAMPLE_PLAN_ID = "sample-plan-team";
@@ -100,7 +116,11 @@ function plan(name: string, price: string, planId?: string): HTMLElement {
  * standing for the rest of it, and the launcher at its corner, where it sits
  * on every page (with the preview pill beside it while a variant shows).
  */
-function samplePage(plans: HTMLElement[], pill?: HTMLElement): HTMLElement {
+function samplePage(
+  plans: HTMLElement[],
+  opts: { pill?: HTMLElement; needs?: number; card?: HTMLElement } = {},
+): HTMLElement {
+  const { pill, needs, card } = opts;
   const page = el("div", "mini-page");
   const bar = el("div", "mini-bar");
   bar.append(el("span", "mini-dots"), el("span", "mini-url", S.site));
@@ -111,11 +131,18 @@ function samplePage(plans: HTMLElement[], pill?: HTMLElement): HTMLElement {
   body.append(el("p", "mini-title", S.pageTitle), el("p", "mini-lede", S.pageLede), ...plans, rest);
   const chrome = el("div", "ov ov-static mini-chrome");
   chrome.setAttribute("aria-hidden", "true");
-  const orb = el("span", "orb");
+  // While something needs the reader: the amber ring and the count.
+  const orb = el("span", needs ? "orb has-needs" : "orb");
   orb.append(markSvg(), el("span", "orb-status connected"));
+  if (needs) orb.appendChild(el("span", "orb-badge", String(needs)));
   if (pill) chrome.appendChild(pill);
   chrome.appendChild(orb);
   page.append(bar, body, chrome);
+  if (card) {
+    const risen = el("div", "ov ov-static mini-arrival");
+    risen.appendChild(card);
+    page.appendChild(risen);
+  }
   return page;
 }
 
@@ -135,7 +162,7 @@ function scene(name: FragmentName, ...parts: HTMLElement[]): HTMLElement {
   return node;
 }
 
-/* ── the four fragments ── */
+/* ── the five fragments ── */
 
 function commentFragment(deps: FragmentDeps): HTMLElement {
   const team = plan(S.planTeam, S.planTeamPrice);
@@ -174,7 +201,7 @@ function editFragment(deps: FragmentDeps): HTMLElement {
   const holder = el("div", "mini-plan-holder is-ringed");
   holder.append(team, pin("change"));
   const pill = el("div", "preview-label");
-  const page = samplePage([holder, plan(S.planStudio, S.planStudioPrice)], pill);
+  const page = samplePage([holder, plan(S.planStudio, S.planStudioPrice)], { pill });
 
   const variants = sampleVariants();
   let applied: string | null = null;
@@ -230,7 +257,15 @@ function agentFragment(deps: FragmentDeps): HTMLElement {
       authorId: MAYA,
       anchor: { selector: "", label: S.pageTitle, target: "h1" },
       thread: [
-        { id: id(), authorId: MAYA, text: S.agentAsk, ts: deps.now, reactions: {} },
+        {
+          id: id(),
+          authorId: MAYA,
+          text: S.agentAsk,
+          ts: deps.now,
+          reactions: {},
+          // Read before answering: the agent's 👀, apart from Maya's own.
+          agentReactions: { "👀": [MAYA] },
+        },
         {
           id: id(),
           authorId: MAYA,
@@ -248,6 +283,92 @@ function agentFragment(deps: FragmentDeps): HTMLElement {
     deps,
   );
   return scene("agent", wrap);
+}
+
+/** What needs Daniel, as his Inbox lists it, and the card that just rose for a reply. */
+function attentionFragment(deps: FragmentDeps): HTMLElement {
+  // One space, which the bar names at its top: the rows keep their room for the reason.
+  const base: Pick<Item, "createdAt"> = { createdAt: deps.now };
+  const say = (authorId: string, text: string) => ({
+    id: id(),
+    authorId,
+    text,
+    ts: deps.now,
+    reactions: {},
+  });
+  const [mention, asked, edit] = S.attentionRows;
+  const items: Item[] = [
+    {
+      ...base,
+      id: id(),
+      kind: "comment",
+      state: "open",
+      authorId: MAYA,
+      anchor: { selector: "a", label: S.planStudio, target: "" },
+      thread: [say(MAYA, mention)],
+      needsYou: true,
+      because: "mentioned",
+    },
+    {
+      ...base,
+      id: id(),
+      kind: "comment",
+      state: "open",
+      authorId: DANIEL,
+      anchor: { selector: "b", label: S.planTeamPrice, target: "" },
+      thread: [say(DANIEL, asked), say(MAYA, S.attentionReply)],
+      needsYou: true,
+      because: "thread-reply",
+    },
+    {
+      ...base,
+      id: id(),
+      kind: "change",
+      state: "working",
+      authorId: DANIEL,
+      anchor: { selector: "c", label: `${S.planTeam} ${S.planStudio}`, target: "" },
+      thread: [],
+      change: { intent: edit, method: "variant-set", count: 2 },
+      agentWork: "answered",
+      needsYou: true,
+      because: "agent-answered",
+    },
+  ];
+  const { orb, w, h, vw, vh } = ATTENTION_PLACE;
+  const card = arrivalAtRest(
+    {
+      title: arrivalHeadline({ because: "thread-reply", name: S.maya, kind: "comment" }),
+      because: "thread-reply",
+      body: S.attentionReply,
+      where: ARRIVAL.onThisPage,
+      person: PEOPLE[MAYA] as Person,
+    },
+    placeArrival(orb, w, h, vw, vh).rise,
+  );
+  const page = samplePage(
+    [plan(S.planTeam, S.planTeamPrice), plan(S.planStudio, S.planStudioPrice)],
+    {
+      needs: items.length,
+      card,
+    },
+  );
+  const bar = createCommandBar({
+    people: PEOPLE,
+    now: () => deps.now,
+    items: () => items,
+    canRun: () => false,
+    run: () => {},
+    away: () => {},
+    openItem: () => {},
+    setKept: () => {},
+    awayChip: "",
+    fixedMode: "inbox",
+    space: S.workspace,
+    idBase: "sample-attention",
+  });
+  const wrap = el("div", "ov ov-static scene-bar");
+  wrap.appendChild(bar.element);
+  return scene("attention", page, wrap);
 }
 
 function inboxFragment(deps: FragmentDeps): HTMLElement {
@@ -341,6 +462,8 @@ export function buildFragment(name: FragmentName, deps: FragmentDeps): HTMLEleme
       return editFragment(deps);
     case "agent":
       return agentFragment(deps);
+    case "attention":
+      return attentionFragment(deps);
     case "inbox":
       return inboxFragment(deps);
   }

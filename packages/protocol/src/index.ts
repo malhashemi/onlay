@@ -5,6 +5,7 @@ export {
   ActorSchema,
   type ActorSummary,
 } from "./actor";
+export { AGENT_SETUP_LINES, agentMcpConfig, agentMcpUrl } from "./agent-setup";
 export {
   type AdminSettingsPutRequest,
   AdminSettingsPutRequestSchema,

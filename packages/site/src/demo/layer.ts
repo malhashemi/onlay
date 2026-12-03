@@ -10,6 +10,7 @@
 import { createPreviewEngine } from "@onlay/render";
 import { placeNotice } from "@onlay/render/arrival-place";
 import { COPY, OWN } from "../copy";
+import { createArrivalCard } from "../overlay/arrival";
 import { createCommandBar } from "../overlay/bar";
 import { createComposerWindow } from "../overlay/composer";
 import { clear, el, GLYPHS, icon, type Person } from "../overlay/dom";
@@ -27,6 +28,7 @@ import {
 } from "../overlay/strings";
 import { createThreadPanel } from "../overlay/thread";
 import { createAgent } from "./agent";
+import { agentAnsweredView, watchAgentAnswers } from "./arrivals";
 import { blockLabel, describeBlock, keyboardBlocks, pickTarget, resolveBlock } from "./blocks";
 import { createChords, isEditable } from "./chords";
 import { createPreviews } from "./previews";
@@ -137,18 +139,25 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
   toastLive.setAttribute("aria-live", "polite");
   toastLive.setAttribute("aria-atomic", "true");
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  // The arrival card, as the extension's: the agent's answer rises out of the
+  // launcher when its thread is not the one in front of the visitor.
+  const arrival = createArrivalCard({
+    anchor: () => (mounted ? launcher.element.getBoundingClientRect() : null),
+    onGone: () => placeToast(),
+  });
   function placeToast(): void {
     if (toastEl.hidden) return;
     const r = toastEl.getBoundingClientRect();
     const at = placeNotice(
       mounted ? launcher.element.getBoundingClientRect() : null,
-      null,
+      arrival.isShown() ? arrival.element.getBoundingClientRect() : null,
       r.width || 300,
       r.height || 40,
       window.innerWidth,
       window.innerHeight,
     );
-    // No card on the landing page: there is always a place.
+    // No place clear of the card: said, but undrawn until the card goes.
+    toastEl.classList.toggle("waiting", !at);
     if (!at) return;
     toastEl.style.left = `${Math.round(at.left)}px`;
     toastEl.style.top = `${Math.round(at.top)}px`;
@@ -298,8 +307,11 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
       bar.open("kept");
     },
     onAgentNote: away,
-    // The notice rises out of the launcher: it follows a drag and a reset.
-    onMoved: () => placeToast(),
+    // The card and the notice rise out of the launcher: they follow a drag and a reset.
+    onMoved: () => {
+      arrival.place();
+      placeToast();
+    },
   });
 
   root.append(
@@ -312,6 +324,8 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
     previewLabel,
     bar.element,
     launcher.element, // after the bar: the orb rides above the backdrop
+    arrival.live,
+    arrival.element,
     toastLive,
     toastEl, // last: nothing the layer opens covers it
   );
@@ -421,6 +435,7 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
     "resize",
     () => {
       launcher.reclamp();
+      arrival.place();
       placeToast();
       reflow();
     },
@@ -698,10 +713,20 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
   }
   const unsubscribe = store.subscribe(sync);
   sync();
+  // The agent answered a thread the visitor is not looking at: its card rises.
+  const unwatch = watchAgentAnswers(store, {
+    looking: () => (thread.isOpen() ? thread.currentId() : null),
+    show: (item, since) => {
+      if (!mounted) return;
+      arrival.show(agentAnsweredView(item, you, since), () => openThread(item.id, true));
+      placeToast();
+    },
+  });
 
   /** Close every surface and forget everything typed and not sent. */
   function closeAll(): void {
     agent.stop();
+    arrival.dismiss();
     chords.reset();
     setPick(null);
     bar.close();
@@ -738,6 +763,7 @@ export function mountDemoLayer(deps: LayerDeps): DemoLayer {
       closeAll();
       surfaceSubs.length = 0;
       unsubscribe();
+      unwatch();
       // Every preview comes off: the page is the visitor's own Onlay's now.
       previews.clear();
       life.abort();

@@ -2,9 +2,18 @@
 // inline style (the page's policy is `style-src 'self'`), and alive when the
 // same builders run in a browser.
 import { beforeEach, describe, expect, test } from "bun:test";
+import { arrivalHeadline } from "@onlay/protocol";
+import { placeArrival } from "@onlay/render/arrival-place";
+import { reasonMark } from "@onlay/render/interaction-view";
 import { Window } from "happy-dom";
 import { OWN } from "./copy";
-import { buildFragment, FRAGMENTS, type FragmentDeps, SAMPLE_PLAN_ID } from "./fragments";
+import {
+  ATTENTION_PLACE,
+  buildFragment,
+  FRAGMENTS,
+  type FragmentDeps,
+  SAMPLE_PLAN_ID,
+} from "./fragments";
 import { useDocument } from "./overlay/dom";
 import type { Variant } from "./overlay/model";
 import { THREAD, VARIANTS } from "./overlay/strings";
@@ -106,9 +115,70 @@ describe("the agent fragment", () => {
     expect(node.querySelector(".code-block .code-text")?.textContent).toContain('"headline"');
     expect(node.querySelector(".code-copy")?.getAttribute("aria-label")).toBe("Copy code");
   });
+
+  test("the agent's 👀 sits on the ask as its own chip, marked agent", () => {
+    const node = buildFragment("agent", deps);
+    const [ask, answer] = [...node.querySelectorAll(".msg")];
+    const chip = ask?.querySelector(".react-agent");
+    expect(chip?.textContent).toBe(`👀${THREAD.agentTag}`);
+    expect(chip?.querySelector(".react-agent-tag")?.textContent).toBe(THREAD.agentTag);
+    expect(answer?.querySelector(".react-agent")).toBeNull();
+  });
+});
+
+describe("the Attention fragment", () => {
+  test("the bubble wears its amber ring and the count of what needs Daniel", () => {
+    const node = buildFragment("attention", deps);
+    const orb = node.querySelector(".mini-page .orb");
+    expect(orb?.classList.contains("has-needs")).toBe(true);
+    expect(orb?.querySelector(".orb-badge")?.textContent).toBe("3");
+  });
+
+  test("a card has risen from it, worded and placed by the product's rules", () => {
+    const node = buildFragment("attention", deps);
+    const card = node.querySelector(".mini-page .arrival-card") as HTMLElement;
+    expect(card.querySelector(".arrival-title")?.textContent).toBe(
+      arrivalHeadline({ because: "thread-reply", name: OWN.sample.maya, kind: "comment" }),
+    );
+    expect(card.querySelector(".arrival-title")?.textContent).toBe(`${OWN.sample.maya} replied`);
+    expect(card.querySelector(".arrival-line")?.textContent).toBe(OWN.sample.attentionReply);
+    expect(card.querySelector(".arrival-where")?.textContent).toBe("on this page");
+    expect(card.querySelector(".arrival-head .reason-icon")?.getAttribute("aria-label")).toBe(
+      reasonMark("thread-reply")?.label as string,
+    );
+    expect(card.querySelector(".avatar")?.textContent).toBe("MC");
+    const { orb, w, h, vw, vh } = ATTENTION_PLACE;
+    expect(card.dataset.rise).toBe(placeArrival(orb, w, h, vw, vh).rise);
+    expect(card.dataset.rise).toBe("up");
+  });
+
+  test("three rows, each with the icon of why it needs Daniel", () => {
+    const node = buildFragment("attention", deps);
+    expect([...node.querySelectorAll(".q-text")].map((n) => n.textContent)).toEqual([
+      ...OWN.sample.attentionRows,
+    ]);
+    expect(
+      [...node.querySelectorAll(".bar-row .reason-icon")].map((n) => n.getAttribute("aria-label")),
+    ).toEqual(
+      (["mentioned", "thread-reply", "agent-answered"] as const).map(
+        (b) => reasonMark(b)?.label as string,
+      ),
+    );
+  });
 });
 
 describe("the Inbox fragment", () => {
+  test("every row that needs you says why with its icon", () => {
+    const node = buildFragment("inbox", deps);
+    const rows = [...node.querySelectorAll(".bar-row")];
+    expect(rows.map((r) => r.querySelector(".reason-icon")?.getAttribute("aria-label"))).toEqual([
+      reasonMark("agent-answered")?.label,
+      reasonMark("mentioned")?.label,
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("lists what needs you first, and searching it filters the rows", () => {
     const node = buildFragment("inbox", deps);
     const texts = (): string[] =>

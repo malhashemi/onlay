@@ -471,6 +471,9 @@ body {
   gap: var(--space-6);
   margin-left: var(--space-8);
 }
+.mast-nav a {
+  white-space: nowrap;
+}
 .mast-nav a,
 .foot-links a {
   color: inherit;
@@ -563,6 +566,12 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+}
+/* One line under the primary button: getting started is two steps. */
+.hero-steps {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--muted-foreground);
 }
 
 /* the invitation: this page is live */
@@ -719,13 +728,15 @@ html[data-demo="own"] .invite-rest {
   /* appear, settle: the words arrive in order, then stay */
   .hero-title,
   .hero-sub,
-  .hero-acts {
+  .hero-acts,
+  .hero-steps {
     animation: settle 560ms var(--ease-out) both;
   }
   .hero-sub {
     animation-delay: 70ms;
   }
-  .hero-acts {
+  .hero-acts,
+  .hero-steps {
     animation-delay: 140ms;
   }
   /* the mark draws itself in the order it reads: the page's context, the point
@@ -953,6 +964,21 @@ html[data-demo="own"] .invite-rest {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The Attention sample: a card risen from the bubble, above it by the
+   product's gap, right-aligned with it (placeArrival's "up"). */
+.mini-page .mini-arrival {
+  position: absolute;
+  right: 12px;
+  bottom: 68px;
+  width: min(400px, calc(100% - 24px));
+}
+.mini-page .mini-arrival .arrival-card {
+  width: 100%;
+  max-width: 100%;
+}
+.scene-attention .mini-body {
+  padding-bottom: 236px;
+}
 .mini-title {
   margin: 0;
   font-weight: 650;
@@ -1105,12 +1131,19 @@ html.js .film-frame:not(.is-playing) .film-play {
   color: var(--muted-foreground);
   font-size: var(--text-sm);
 }
+/* One row at every width: on a narrow card the labels sit closer, and scroll
+   sideways before any of them drops to a row of its own. */
 .tabs {
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0 var(--space-5);
   border-bottom: var(--hair);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 .tab-radio {
   position: absolute;
@@ -1118,6 +1151,8 @@ html.js .film-frame:not(.is-playing) .film-play {
   pointer-events: none;
 }
 .tab {
+  flex: none;
+  white-space: nowrap;
   padding: 0.5rem 0 0.65rem;
   margin-bottom: -1px;
   cursor: pointer;
@@ -1248,16 +1283,70 @@ html:not([data-live]) .stage :is(.bar-row, .react, .btn, .msg-act, .quote-chip, 
   line-height: 1.55;
   max-width: 30em;
 }
+/* Two steps of equal weight: side by side where there is room, 1 above 2 on a phone. */
+.install-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+}
+.install-step {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  border: var(--hair);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  padding: clamp(18px, 2.4vw, 28px);
+  scroll-margin-top: var(--space-6);
+}
+.install-step:target {
+  border-color: color-mix(in oklch, var(--primary) 55%, var(--border));
+}
+.install-step-no {
+  margin: 0;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid color-mix(in oklch, var(--primary) 45%, var(--border));
+  color: var(--primary);
+  font: 600 var(--text-sm) / 1 var(--font-mono);
+}
+.install-step h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+  text-wrap: balance;
+}
+.install-step-body {
+  margin: 0;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+/* Step 2's tabs sit in the step's own card. */
+.install-step .setup {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+}
 .install-acts {
-  margin-top: var(--space-6);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-5);
 }
-.install-alt,
-.install-signin {
-  margin: var(--space-4) 0 0;
+.install-alt {
+  margin: 0;
   color: var(--muted-foreground);
   font-size: var(--text-sm);
 }
@@ -1526,6 +1615,11 @@ html[data-demo="sim"] .invite-orb:hover {
 }
 
 /* ── wider than a phone ── */
+@media (min-width: 900px) {
+  .install-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (min-width: 720px) {
   /* Onlay's dark chrome above someone else's light page: the panel floats over it. */
   .scene-comment > *,
@@ -1539,6 +1633,12 @@ html[data-demo="sim"] .invite-orb:hover {
   .scene-comment .mini-body,
   .scene-edit .mini-body {
     padding-right: calc(430px + 62px);
+  }
+  /* The page's own lines keep left of the card. */
+  .scene-attention .mini-body {
+    padding-right: calc(400px + 36px);
+    padding-bottom: 70px;
+    min-height: 300px;
   }
   .scene-comment .scene-panel,
   .scene-edit .scene-panel {
@@ -1587,14 +1687,16 @@ html[data-demo="sim"] .invite-orb:hover {
   .sect-film .sect-main {
     grid-column: 1 / -1;
   }
-  .install-in {
+  .install-head {
+    display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
     column-gap: var(--space-6);
+    align-items: end;
   }
   .install h2 {
     grid-column: 1 / span 6;
   }
-  .install-side {
+  .install-body {
     grid-column: 8 / -1;
   }
 }
@@ -1605,12 +1707,16 @@ html[data-demo="sim"] .invite-orb:hover {
     min-width: 0;
   }
 }
-@media (max-width: 860px) {
+/* Five links fit on one line from 900px; narrower, the page has no nav row. */
+@media (max-width: 899px) {
   .mast-nav {
     display: none;
   }
 }
 @media (max-width: 560px) {
+  .tabs {
+    gap: 0 var(--space-3);
+  }
   .mast-app {
     display: none;
   }

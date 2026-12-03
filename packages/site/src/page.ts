@@ -1,19 +1,23 @@
 // The page, as markup. Run by the build only: it writes the whole document as
 // static HTML (so it is complete with JavaScript off) from the copy module,
 // the config, and the fragments and code blocks the build rendered.
-import { FILM, installHref, PAGE_ORIGIN, PATHS, serviceUrl } from "./config";
+import { AGENT_SETUP_LINES, agentMcpConfig, agentMcpUrl } from "@onlay/protocol";
+import { FILM, installHref, PAGE_ORIGIN, PATHS, SERVICE_ORIGIN, serviceUrl } from "./config";
 import { COPY, OWN } from "./copy";
 import type { FragmentName } from "./fragments";
 
-/** The agent setup's commands (the web app's Settings → Agent is their source: packages/pwa/src/copy-for-agent.ts). */
+/**
+ * Step 2's commands: `@onlay/protocol`'s, the one source the `/install` page
+ * and the web app's Settings → Agent show too.
+ */
 export const AGENT_SETUP = {
-  claude: "claude plugin marketplace add malhashemi/onlay\nclaude plugin install onlay@onlay",
-  codex: "codex plugin marketplace add malhashemi/onlay\ncodex plugin add onlay@onlay",
-  others: "npx skills add malhashemi/onlay --skill onlay",
-  mcpUrl: () => serviceUrl("/mcp"),
-  mcpConfig: () =>
-    JSON.stringify({ mcpServers: { onlay: { type: "http", url: serviceUrl("/mcp") } } }, null, 2),
+  ...AGENT_SETUP_LINES,
+  mcpUrl: () => agentMcpUrl(SERVICE_ORIGIN),
+  mcpConfig: () => agentMcpConfig(SERVICE_ORIGIN),
 } as const;
+
+/** Where "Your agent" sends the visitor: step 2 itself. */
+export const AGENT_STEP_ID = "install-agent";
 
 export type CodeSlot = "claude" | "codex" | "others" | "mcpUrl" | "mcpConfig";
 
@@ -124,6 +128,7 @@ ${preloads}
 <nav class="mast-nav micro" aria-label="${esc(OWN.navLabel)}">
 <a href="#on-the-page">${esc(COPY.nav.links.page)}</a>
 <a href="#agents">${esc(COPY.nav.links.agent)}</a>
+<a href="#attention">${esc(COPY.nav.links.attention)}</a>
 <a href="#inbox">${esc(COPY.nav.links.inbox)}</a>
 <a href="#privacy">${esc(COPY.nav.links.privacy)}</a>
 </nav>
@@ -145,6 +150,7 @@ ${preloads}
 <a class="cta cta-primary" href="${install}">${esc(COPY.hero.ctaPrimary)}</a>
 <a class="cta" href="#film" data-play-film>${PLAY}${esc(COPY.hero.ctaSecondary)}</a>
 </div>
+<p class="hero-steps"><a class="text-link" href="#install">${esc(COPY.hero.stepsNote)}</a></p>
 <div class="invite" data-invite>
 ${inviteLine(COPY.hero.invite.default, "sim")}
 ${inviteLine(COPY.hero.invite.installed, "own")}
@@ -207,32 +213,21 @@ ${sectHead("03", COPY.edit.label, COPY.edit.headline, COPY.edit.body, "edit-h")}
 ${sectHead("04", COPY.agent.label, COPY.agent.headline, COPY.agent.body, "agent-h")}
 <div class="sect-main">
 ${stage("agent", p.fragments.agent)}
-<div class="setup" role="group" aria-label="${esc(COPY.agent.label)}">
-${tabIds
-  .map(
-    (id, i) =>
-      `<input class="tab-radio" type="radio" name="agent-tab" id="tab-${id}"${i === 0 ? " checked" : ""}>`,
-  )
-  .join("\n")}
-<p class="setup-intro">${esc(COPY.agent.setupIntro)}</p>
-<div class="tabs">
-${tabIds.map((id) => `<label class="tab" for="tab-${id}">${esc(tabs[id])}</label>`).join("\n")}
-</div>
-<div class="tab-panels">
-<div class="tab-panel" data-tab="claude">${codeSlot("claude", "bash", p.code.claude)}</div>
-<div class="tab-panel" data-tab="codex">${codeSlot("codex", "bash", p.code.codex)}</div>
-<div class="tab-panel" data-tab="others">${codeSlot("others", "bash", p.code.others)}</div>
-<div class="tab-panel" data-tab="mcp">${codeSlot("mcpUrl", "", p.code.mcpUrl)}${codeSlot("mcpConfig", "json", p.code.mcpConfig)}</div>
-</div>
-<p class="setup-note">${esc(COPY.agent.signin)}</p>
+<p class="sect-more"><a class="text-link" href="#${AGENT_STEP_ID}">${esc(COPY.agent.setupLink)}</a></p>
 </div>
 </div>
+</section>
+
+<section class="sect" id="attention" aria-labelledby="attention-h">
+<div class="wrap sect-in">
+${sectHead("05", COPY.attention.label, COPY.attention.headline, COPY.attention.body, "attention-h")}
+<div class="sect-main">${stage("attention", p.fragments.attention)}</div>
 </div>
 </section>
 
 <section class="sect" id="inbox" aria-labelledby="inbox-h">
 <div class="wrap sect-in">
-${sectHead("05", COPY.inbox.label, COPY.inbox.headline, COPY.inbox.body, "inbox-h")}
+${sectHead("06", COPY.inbox.label, COPY.inbox.headline, COPY.inbox.body, "inbox-h")}
 <div class="sect-main">
 ${stage("inbox", p.fragments.inbox)}
 <p class="sect-more"><a class="text-link" href="${webApp}">${esc(COPY.nav.webApp)}</a></p>
@@ -242,7 +237,7 @@ ${stage("inbox", p.fragments.inbox)}
 
 <section class="sect" id="privacy" aria-labelledby="privacy-h">
 <div class="wrap sect-in">
-${sectHead("06", COPY.privacy.label, COPY.privacy.headline, "", "privacy-h")}
+${sectHead("07", COPY.privacy.label, COPY.privacy.headline, "", "privacy-h")}
 <div class="sect-main">
 <ul class="facts">
 ${COPY.privacy.statements.map((s) => `<li>${esc(s)}</li>`).join("\n")}
@@ -254,16 +249,45 @@ ${COPY.privacy.statements.map((s) => `<li>${esc(s)}</li>`).join("\n")}
 
 <section class="install" id="install" aria-labelledby="install-h">
 <div class="wrap install-in">
+<header class="install-head">
 <h2 id="install-h">${esc(COPY.install.headline)}</h2>
-<div class="install-side">
 <p class="install-body">${esc(COPY.install.body)}</p>
+</header>
+<ol class="install-steps">
+<li class="install-step" id="install-extension" aria-labelledby="install-step-1">
+<p class="install-step-no" aria-hidden="true">1</p>
+<h3 id="install-step-1">${esc(COPY.install.step1)}</h3>
+<p class="install-step-body">${esc(COPY.install.signin)}</p>
 <div class="install-acts">
 <a class="cta cta-primary" href="${install}">${esc(COPY.install.cta)}</a>
 <a class="mast-app" href="${webApp}">${esc(COPY.nav.webApp)}</a>
 </div>
 ${COPY.install.alt ? `<p class="install-alt"><a class="text-link" href="${PATHS.install}">${esc(COPY.install.alt)}</a></p>` : ""}
-<p class="install-signin">${esc(COPY.install.signin)}</p>
+</li>
+<li class="install-step" id="${AGENT_STEP_ID}" aria-labelledby="install-step-2">
+<p class="install-step-no" aria-hidden="true">2</p>
+<h3 id="install-step-2">${esc(COPY.install.step2)}</h3>
+<p class="install-step-body">${esc(COPY.install.step2Body)}</p>
+<div class="setup" role="group" aria-labelledby="install-step-2">
+${tabIds
+  .map(
+    (id, i) =>
+      `<input class="tab-radio" type="radio" name="agent-tab" id="tab-${id}"${i === 0 ? " checked" : ""}>`,
+  )
+  .join("\n")}
+<div class="tabs">
+${tabIds.map((id) => `<label class="tab" for="tab-${id}">${esc(tabs[id])}</label>`).join("\n")}
 </div>
+<div class="tab-panels">
+<div class="tab-panel" data-tab="claude">${codeSlot("claude", "bash", p.code.claude)}</div>
+<div class="tab-panel" data-tab="codex">${codeSlot("codex", "bash", p.code.codex)}</div>
+<div class="tab-panel" data-tab="others">${codeSlot("others", "bash", p.code.others)}</div>
+<div class="tab-panel" data-tab="mcp">${codeSlot("mcpUrl", "", p.code.mcpUrl)}${codeSlot("mcpConfig", "json", p.code.mcpConfig)}</div>
+</div>
+<p class="setup-note">${esc(COPY.agent.signin)}</p>
+</div>
+</li>
+</ol>
 </div>
 </section>
 

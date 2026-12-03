@@ -5,7 +5,7 @@
  */
 import type { Env } from "../env";
 import { serveDownload } from "./assets";
-import { linksOf } from "./hosts";
+import { linksOf, serviceOrigin } from "./hosts";
 import { htmlResponse, installPage, privacyPage } from "./pages";
 
 /**
@@ -49,7 +49,8 @@ export async function handlePublicPage(
 ): Promise<Response | null> {
   const path = url.pathname;
   if (path === "/privacy") return htmlResponse(privacyPage());
-  if (path === "/install") return htmlResponse(installPage(env.EXTENSION_VERSION, linksOf(env)));
+  if (path === "/install")
+    return htmlResponse(installPage(env.EXTENSION_VERSION, linksOf(env), serviceOrigin(env)));
   if (path.startsWith("/download/")) return serveDownload(request, env, url);
   return null;
 }
