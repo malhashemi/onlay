@@ -114,7 +114,7 @@ describe("agent work", () => {
     expect((await h.request(adaAgent, "GET", "/agent-work")).body.yours).toEqual([]);
   });
 
-  test("agents may not resolve, react, or attach; a guest's agent only replies where shared", async () => {
+  test("agents may not resolve or attach; they may react; a guest's agent replies and reacts where shared", async () => {
     const { h, id, adaAgent } = await seed();
     expect(
       (await h.request(adaAgent, "POST", `/interaction/${id}/resolve`)).body.error.reason,
@@ -123,7 +123,7 @@ describe("agent work", () => {
       msgId: "m1",
       emoji: "👍",
     });
-    expect(react.body.error.reason).toBe("agent");
+    expect(react.status).toBe(200);
     const guestAgent = guest(GUS, [id], "agent");
     expect(
       (await h.request(guestAgent, "POST", `/interaction/${id}/reply`, { body: { text: "hi" } }))
