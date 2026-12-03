@@ -132,6 +132,23 @@ export const ReplyToolInputSchema = z.object({
   clientId: clientId("reply"),
 });
 
+export const ReactToolInputSchema = z.object({
+  ref: ref(),
+  msgId: z
+    .string()
+    .check(
+      z.regex(/^m[1-9][0-9]{0,8}$/),
+      z.describe("The message to react to, as `read` shows its id (`m3`)."),
+    ),
+  emoji: bounded(LIMITS.MAX_EMOJI).check(
+    z.minLength(1),
+    z.describe("One emoji, such as 👀 to show you have seen the item."),
+  ),
+  on: z.optional(
+    z.boolean().check(z.describe("false takes your reaction off again. Defaults to true.")),
+  ),
+});
+
 export const PostVariantsToolInputSchema = z.object({
   ref: ref(),
   variants: z
@@ -178,6 +195,7 @@ export const MCP_TOOL_NAMES = [
   "take",
   "release",
   "reply",
+  "react",
   "post_variants",
   "set_edit_state",
   "wait",
@@ -233,6 +251,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description:
       "Adds your message to the item's thread, marked as written by an agent. Use it to say what you did, or to ask what you need to know. Pass a `clientId` and send the same one when retrying a reply that may have gone through.",
     inputSchema: ReplyToolInputSchema,
+  },
+  {
+    name: "react",
+    description:
+      "Reacts to one message in the item's thread with an emoji, marked as your agent's (your person's own reactions stay theirs). React with 👀 when you take an item, to show it was seen. A reaction is never an answer: still reply. Pass `on: false` to take it off.",
+    inputSchema: ReactToolInputSchema,
   },
   {
     name: "post_variants",

@@ -731,11 +731,13 @@ const routes: Route[] = [
         const b = await parseBody(req, ReactBody, BODY.small);
         if (b instanceof Response) return b;
         const on = b.on ?? true;
-        return ok(reactOp(rt, caller, id, { msgId: b.msgId, emoji: b.emoji, on }), () => ({
+        return ok(reactOp(rt, caller, id, { msgId: b.msgId, emoji: b.emoji, on }), (r) => ({
           interactionId: id,
           msgId: b.msgId,
           emoji: b.emoji,
           on,
+          // A reaction already as asked: nothing changed.
+          ...(r.repeat ? { repeat: true } : {}),
         }));
       },
     },

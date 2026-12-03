@@ -469,3 +469,41 @@ describe("fitFramed", () => {
     expect(out).toContain("The captured markup block above was cut short.");
   });
 });
+
+describe("reactions on a message", () => {
+  const m: RawThreadMsg = {
+    msgId: "m2",
+    authorId: ADA,
+    body: { text: "on it" },
+    ts: 1_000,
+    reactions: { "👍": [BEA], "👀": [ADA] },
+    agentReactions: { "👀": [ADA] },
+  };
+
+  test("who reacted with what, an agent's marked; framed on the reader's own line", () => {
+    expect(renderMessage(m, { nameOf, selfPersonId: ADA }, true)).toBe(
+      [
+        "[m2] Ada · 1970-01-01T00:00:01.000Z: on it",
+        "  reactions: ⟦👍⟧ ⟦Bea⟧; ⟦👀⟧ ⟦Ada⟧, ⟦Ada⟧ (agent)",
+      ].join("\n"),
+    );
+    // Inside a block everything is data already.
+    expect(renderMessage(m, plain)).toBe(
+      [
+        "[m2] Ada · 1970-01-01T00:00:01.000Z: on it",
+        "  reactions: 👍 Bea; 👀 Ada, Ada (agent)",
+      ].join("\n"),
+    );
+  });
+
+  test("a message without reactions has no such line; many are cut with a count", () => {
+    expect(
+      renderMessage({ ...m, reactions: undefined, agentReactions: undefined }, plain),
+    ).not.toContain("reactions");
+    const many: Record<string, string[]> = {};
+    for (let i = 0; i < 14; i++) many[`e${i}`] = [BEA];
+    const line = renderMessage({ ...m, reactions: many, agentReactions: undefined }, plain);
+    expect(line).toContain("e9 Bea; and 4 more");
+    expect(line).not.toContain("e10");
+  });
+});

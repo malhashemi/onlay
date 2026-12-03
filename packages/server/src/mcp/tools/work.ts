@@ -7,6 +7,7 @@
 import {
   LIMITS,
   type PostVariantsToolInputSchema,
+  type ReactToolInputSchema,
   type RefusedStep,
   type ReleaseToolInputSchema,
   type ReplyToolInputSchema,
@@ -64,12 +65,12 @@ async function refused(
   if (reason === "held") return heldBy(spaces, ref);
   if (reason === "guest") {
     return new ToolError(
-      "Your person is a guest on this thread, so their agent can only read and reply here.",
+      "Your person is a guest on this thread, so their agent can only read, reply and react here.",
     );
   }
   if (reason === "agent" || status === 403) {
     return new ToolError(
-      "An agent can't do that here. Agents reply, post variants, move an Edit to working or implemented, take and release.",
+      "An agent can't do that here. Agents reply, react, post variants, move an Edit to working or implemented, take and release.",
     );
   }
   if (status === 429) return new ToolError("Too many calls. Wait a minute, then try again.");
@@ -148,6 +149,46 @@ export async function reply(
       : "";
   return textResult(
     `Replied on ${input.ref}${msgId}, marked as written by the agent of ${who(spaces.agent.person.name)}.`,
+  );
+}
+
+/* ── react ────────────────────────────────────────────────────────── */
+
+/**
+ * The agent's own reaction to one message ("seen"): kept apart from its
+ * person's, never an answer to the work. A repeat changes nothing and says so.
+ */
+export async function react(
+  spaces: AgentSpaces,
+  input: z.infer<typeof ReactToolInputSchema>,
+): Promise<ToolResult> {
+  const { spaceId, id } = splitRef(input.ref);
+  const on = input.on ?? true;
+  const res = await spaces.call(spaceId, "POST", `/interaction/${id}/react`, {
+    msgId: input.msgId,
+    emoji: input.emoji,
+    on,
+  });
+  const emoji = foreign(input.emoji, LIMITS.MAX_EMOJI);
+  if (res.status !== 200) {
+    if (errorReason(res.body) === "unknown-message")
+      throw new ToolError(
+        `${input.ref} has no message ${input.msgId} to react to. Read it for the message ids.`,
+      );
+    throw await refused(spaces, input.ref, res.status, res.body, {
+      closed: "This item is closed, so it takes no reactions. Call inbox for open items.",
+    });
+  }
+  if (res.body.repeat === true)
+    return textResult(
+      on
+        ? `Your ${emoji} was already on ${input.msgId}; nothing changed.`
+        : `You had no ${emoji} on ${input.msgId}; nothing changed.`,
+    );
+  return textResult(
+    on
+      ? `Reacted with ${emoji} to ${input.msgId} on ${input.ref}, marked as the agent of ${who(spaces.agent.person.name)}. A reaction is not an answer; reply when you have one.`
+      : `Took your ${emoji} off ${input.msgId} on ${input.ref}.`,
   );
 }
 

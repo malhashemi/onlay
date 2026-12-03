@@ -575,7 +575,7 @@ export function reactOp(
   caller: Caller,
   id: string,
   input: { msgId: string; emoji: string; on: boolean },
-): Outcome<{ state: InteractionState }> {
+): Outcome<{ state: InteractionState; repeat?: true }> {
   const g = admit(rt, caller, "react", id);
   if (!g.ok) return g;
   // A reaction on a message that never existed (or was deleted) is refused —
@@ -593,7 +593,7 @@ export function reactOp(
     now,
   );
   // A repeat of a reaction already on (or off) changes nothing, and journals nothing.
-  if (next === g.s) return { ok: true, state: g.s };
+  if (next === g.s) return { ok: true, state: g.s, repeat: true };
   const state = commit(
     rt,
     {

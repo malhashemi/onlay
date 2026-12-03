@@ -274,6 +274,7 @@ export {
   mcpInputJsonSchema,
   mcpToolList,
   PostVariantsToolInputSchema,
+  ReactToolInputSchema,
   ReadMarkupToolInputSchema,
   ReadToolInputSchema,
   ReleaseToolInputSchema,
