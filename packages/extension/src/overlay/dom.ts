@@ -570,12 +570,14 @@ textarea.input { min-height: 54px; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 14px;
   border-bottom: 1px solid var(--border-soft);
 }
-/* What it is gives way (the space name first, then the author's name); what
-   you can do keeps whole buttons and moves to a line of its own. */
-.im-meta { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+/* What it is gives way: the space name first (it takes only the room left
+   over), then the author's name, which always keeps its face and a few
+   letters; past that the row wraps. What you can do keeps whole buttons and
+   moves to a line of its own. */
+.im-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex: 1 1 auto; min-width: 0; }
 .im-meta > * { flex: none; white-space: nowrap; }
-.im-meta > .im-who { flex: 0 1 auto; }
-.im-meta > .im-space { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
+.im-meta > .im-who { flex: 0 1 auto; min-width: 3.2em; max-width: 100%; }
+.im-meta > .im-space { flex: 1 0 2em; min-width: 2em; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
 .im-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
 .im-tools .btn, .im-tools .dim { white-space: nowrap; }
 .im-who { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
